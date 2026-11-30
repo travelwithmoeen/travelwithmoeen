@@ -737,4 +737,58 @@
     .office .btn[aria-busy="true"]::before, .office .topbar-spinner { animation: none; }
     .office .ph { animation: none; }
   }
+
+  /* ---------- Help page, T-80 (BR-151, BR-152). "manual-", because .help is the field hint. ---------- */
+  .office .manual { display: grid; grid-template-columns: minmax(0, 1fr) calc(var(--space-24) * 2 + var(--space-12)); gap: var(--space-6); align-items: start; }
+  .office .manual-toc { grid-column: 2; grid-row: 1; position: sticky; top: calc(var(--topbar-h) + var(--space-4)); max-height: calc(100vh - var(--topbar-h) - var(--space-8)); overflow-y: auto; background: var(--surface); border: var(--border-w) solid var(--card-line); border-radius: var(--r-m); padding: var(--space-4); }
+  .office .manual-toc-title { margin: 0 0 var(--space-2); font-size: var(--text-xs); font-weight: 600; letter-spacing: var(--tracking-label); text-transform: uppercase; color: var(--text-3); }
+  .office .manual-toc ol { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-half); }
+  .office .manual-toc a { display: block; padding: var(--space-1) var(--space-2); border-radius: var(--r-s); color: var(--text-2); text-decoration: none; font-size: var(--text-sm); line-height: var(--leading-snug); }
+  .office .manual-toc a:hover { background: var(--surface-hover); color: var(--text); }
+  .office .manual-body { grid-column: 1; grid-row: 1; min-width: 0; max-width: 80ch; background: var(--surface); border: var(--border-w) solid var(--card-line); border-radius: var(--r-m); box-shadow: var(--shadow-1); padding: var(--space-8); font-size: var(--text-md); line-height: var(--leading-loose); color: var(--text); }
+  .office .manual-body > :first-child { margin-top: 0; }
+  .office .manual-body p { margin: 0 0 var(--space-4); }
+  .office .manual-h2 { margin: var(--space-10) 0 var(--space-4); padding-top: var(--space-6); border-top: var(--border-w) solid var(--border); font: var(--h1); letter-spacing: var(--h1-ls); color: var(--primary-soft-text); scroll-margin-top: calc(var(--topbar-h) + var(--space-4)); }
+  .office .manual-body > .manual-h2:first-child { border-top: 0; padding-top: 0; }
+  .office .manual-h3 { margin: var(--space-6) 0 var(--space-3); font-size: var(--text-lg); font-weight: 600; line-height: var(--leading-snug); scroll-margin-top: calc(var(--topbar-h) + var(--space-4)); }
+  .office .manual-list { margin: 0 0 var(--space-4); padding-inline-start: var(--space-6); display: grid; gap: var(--space-1); list-style: disc; }
+  .office ol.manual-list { list-style: decimal; }
+  .office .manual-list li { display: list-item; padding-inline-start: var(--space-1); }
+  .office .manual-list li::marker { color: var(--primary); font-weight: 600; }
+  .office .manual-table-wrap { margin: 0 0 var(--space-5); overflow-x: auto; border: var(--border-w) solid var(--border); border-radius: var(--r-s); }
+  .office .manual-table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); line-height: var(--leading-snug); }
+  .office .manual-table th { background: var(--primary-soft); color: var(--primary-soft-text); text-align: left; font-weight: 600; }
+  .office .manual-table th, .office .manual-table td { padding: var(--space-2) var(--space-3); border-bottom: var(--border-w) solid var(--border); vertical-align: top; }
+  .office .manual-table tr:last-child td { border-bottom: 0; }
+  .office .manual-figure { margin: 0 0 var(--space-5); }
+  .office .manual-figure img { display: block; max-width: 100%; height: auto; border: var(--border-w) solid var(--border); border-radius: var(--r-s); box-shadow: var(--shadow-1); }
+  .office .manual-figure figcaption { margin-top: var(--space-2); font-size: var(--text-sm); color: var(--text-2); text-align: center; }
+  .office .manual-note { margin: 0 0 var(--space-5); padding: var(--space-3) var(--space-4); border-inline-start: var(--space-1) solid var(--accent); border-radius: var(--r-s); background: var(--accent-soft); color: var(--text); }
+  .office .manual-urdu { font-family: "Noto Nastaliq Urdu", "Jameel Noori Nastaleeq", "Urdu Typesetting", "Noto Naskh Arabic", "Segoe UI", sans-serif; font-size: var(--text-lg); line-height: 2.2; text-align: right; }
+  @media (max-width: 1100px) {
+    .office .manual { grid-template-columns: minmax(0, 1fr); }
+    .office .manual-toc { grid-column: 1; position: static; max-height: none; }
+    .office .manual-body { grid-row: 2; max-width: none; }
+  }
+  @media (max-width: 720px) {
+    .office .manual-body { padding: var(--space-5) var(--space-4); }
+  }
+
+  /* Download PDF prints only the manual on A4 pages, BR-152. */
+  @media print {
+    @page { size: A4; margin: 15mm; }
+    .office:has(.manual) { background: #ffffff; color: #000000; }
+    .office:has(.manual) .side, .office:has(.manual) .topbar, .office:has(.manual) .skip, .office:has(.manual) .ph-actions, .office:has(.manual) .toast { display: none !important; }
+    .office:has(.manual) .shell-side { display: block; min-height: 0; }
+    .office:has(.manual) .main { padding: 0; max-width: none; }
+    .office .manual { display: block; }
+    .office .manual-toc { position: static; max-height: none; border: 0; padding: 0; margin-bottom: var(--space-6); break-after: page; }
+    .office .manual-body { max-width: none; border: 0; box-shadow: none; padding: 0; font-size: 11pt; }
+    .office .manual-h2 { break-before: page; border-top: 0; padding-top: 0; margin-top: 0; }
+    .office .manual-h2, .office .manual-h3 { break-after: avoid; }
+    .office .manual-table-wrap { overflow: visible; }
+    .office .manual-table-wrap, .office .manual-figure, .office .manual-note, .office .manual-table tr { break-inside: avoid; }
+    .office .manual-figure img { box-shadow: none; max-height: 120mm; width: auto; margin-inline: auto; }
+    .office .manual-toc a { color: #000000; }
+  }
 }

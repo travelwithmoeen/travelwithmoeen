@@ -56,6 +56,11 @@ const NAV: { title: string; links: GatedLink[] }[] = [
       { href: "/office/backup", label: "Backups", icon: "database", allowed: (user) => user.canRunBackup },
     ],
   },
+  {
+    // T-80 (BR-151): the office manual, for every role.
+    title: "Support",
+    links: [{ href: "/office/help", label: "Help", icon: "help", allowed: anyRole }],
+  },
 ];
 
 // The New menu in the top bar. Each item opens the page that holds that form.
