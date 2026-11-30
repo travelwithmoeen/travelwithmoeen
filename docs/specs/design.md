@@ -663,3 +663,16 @@ The `code` column is added as null, each existing row gets a code in a loop that
 ### Excel
 
 - `GET /api/office/rates/export` writes an `.xlsx` with one sheet for each table in BR-149, each with a header row, built with `zlib`, the same way `lib/excel-rates.ts` reads one. No new package is added. The file name is `twm-live-prices-YYYY-MM-DD.xlsx`. The check reads the file back with the zip reader in `lib/excel-rates.ts` and compares each sheet's row count, not counting the header row, with its table.
+
+## 21. Office help page, T-80
+
+- The manual is `docs/help/office-manual.md`, and its screenshots are in `public/help/`, as PNG files of 400 KB or less, named with the order they appear in, such as `05-package-tab.png`. `docs/office-guide.md` is removed, because the manual takes its place.
+- The first version of the manual is the one of 1 December 2026, with its 12 screenshots. Its daily work picture becomes 6 numbered steps. What's new comes first after the title, newest first, as `### 1 December 2026` with a bullet list under it. The first entry is "The office manual is now inside the office, under Help."
+- The file uses a small part of Markdown: headings `#` to `###`, paragraphs, `**bold**`, `*italic*`, numbered and bullet lists one level deep, tables, `![caption](/help/file.png)` for a screenshot, `>` for an Urdu note, and `<!-- -->` for a note to the writer, which is not shown. Raw HTML is not used.
+- `lib/help.ts` reads the file on the server and turns it into a list of blocks. It is a small reader for that part of Markdown, written in the project. No package is added. Every piece of text is escaped. A picture path must start with `/help/` and name a file in `public/help/`. Anything else is shown as plain text.
+- `app/office/(panel)/help/page.tsx` draws the blocks in the office look. A heading gets an id from its words, and the list of sections links to those ids. An Urdu note gets `dir="rtl"` and `lang="ur"`, and a font stack that has Urdu letters on Windows, Android, and iPhone. No font file is downloaded.
+- `next.config.ts` adds `docs/help/office-manual.md` to the files traced for that page, so the deployed page can read it.
+- `components/office/office-nav.ts` gets Help at the bottom of the side menu, above the login, with no permission key, so every role sees it.
+- Download PDF calls `window.print()`. A print style sheet hides the side menu, the top bar, and the button, sets A4 with 15 mm margins, and sets `break-inside: avoid` on tables, screenshots with their captions, and Urdu notes, and `break-after: avoid` on headings.
+- `scripts/check-standards.mjs`, run with `--since` as the Standards workflow does, fails when the change touches a file under `app/office/` or `components/office/`, touches nothing under `docs/help/` or `public/help/`, and no commit message in the range has "Help: no change". The message says: "Update docs/help/office-manual.md, or add 'Help: no change' to a commit message." The check also fails when the manual names a picture that is not in `public/help/`, when a picture there is over 400 KB, or when a picture there is not named in the manual.
+- `scripts/check-step3.ts` adds: `GET /office/help` with no session goes to `/office/login`, and with an Owner, a Manager, and an Editor session it returns 200 with every section heading of the manual.
