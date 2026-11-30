@@ -176,6 +176,53 @@ function changedFiles(args) {
   process.exit(2);
 }
 
+// T-80 (BR-154, design section 21): the office manual and its screenshots.
+const helpManual = "docs/help/office-manual.md";
+const helpPictureDir = "public/help";
+const helpPictureLimit = 400 * 1024;
+const helpNoChange = "Help: no change";
+
+function checkHelpPictures() {
+  const manualFile = path.join(root, helpManual);
+  if (!statSync(manualFile, { throwIfNoEntry: false })?.isFile()) return;
+  const text = readFileSync(manualFile, "utf8");
+  const named = new Set();
+  text.split(/\r?\n/).forEach((line, index) => {
+    for (const match of line.matchAll(/!\[[^\]]*\]\(([^)\s]+)\)/g)) {
+      const src = match[1];
+      if (!/^\/help\/[a-z0-9][a-z0-9-]*\.png$/.test(src)) {
+        add(helpManual, index + 1, "help", `picture ${src} is not a PNG in /help/.`);
+        continue;
+      }
+      const name = src.slice("/help/".length);
+      named.add(name);
+      if (!statSync(path.join(root, helpPictureDir, name), { throwIfNoEntry: false })?.isFile()) {
+        add(helpManual, index + 1, "help", `picture ${src} is not in ${helpPictureDir}/.`);
+      }
+    }
+  });
+  const dir = path.join(root, helpPictureDir);
+  if (!statSync(dir, { throwIfNoEntry: false })?.isDirectory()) return;
+  for (const name of readdirSync(dir)) {
+    const rel = `${helpPictureDir}/${name}`;
+    const size = statSync(path.join(dir, name)).size;
+    if (size > helpPictureLimit) {
+      add(rel, 1, "help", `is ${Math.ceil(size / 1024)} KB. A manual picture is 400 KB or less.`);
+    }
+    if (!named.has(name)) add(rel, 1, "help", `is not named in ${helpManual}.`);
+  }
+}
+
+// A change to an office screen also changes the manual, or says it does not need to (BR-154).
+function checkHelpKeptUp(base, changedNames) {
+  const screen = changedNames.find((rel) => rel.startsWith("app/office/") || rel.startsWith("components/office/"));
+  if (!screen) return;
+  if (changedNames.some((rel) => rel.startsWith("docs/help/") || rel.startsWith(`${helpPictureDir}/`))) return;
+  const messages = execFileSync("git", ["log", "--format=%B", `${base}..HEAD`], { cwd: root, encoding: "utf8" });
+  if (messages.includes(helpNoChange)) return;
+  add(screen, 1, "help", `changes an office screen. Update ${helpManual}, or add '${helpNoChange}' to a commit message.`);
+}
+
 const changed = changedFiles(process.argv.slice(2));
 const files = [];
 if (changed) {
@@ -193,14 +240,17 @@ if (changed) {
 }
 
 for (const file of files) checkFile(file);
+checkHelpPictures();
+if (process.argv[2] === "--since" && changed) checkHelpKeptUp(process.argv[3], changed);
 
-const order = ["http", "fetch", "price", "role", "name"];
+const order = ["http", "fetch", "price", "role", "name", "help"];
 const titles = {
   http: "A screen reaches data only by HTTP.",
   fetch: "A screen calls the API with fetch and API_BASE_URL.",
   price: "The only price function is lib/quote.ts.",
   role: "Role checks stay in lib/. The API route does not import lib/auth/permissions.",
   name: "A name must not start or end with _.",
+  help: "The office manual keeps up with the office screens (BR-154).",
 };
 
 const seen = new Set();

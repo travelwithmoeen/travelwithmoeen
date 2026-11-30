@@ -16,6 +16,7 @@ import { createUserAs, removeUserAs } from "../lib/office/users";
 import { officeMediaPath } from "../lib/office/media";
 import { BACKUP_TABLES, readBackupFile } from "../lib/office/backup";
 import { FREE_DAY_LABEL, FREE_DAY_TEXT, freeDayTitle, hotelLine, nightPricePlaces, nightsByOvernight, optionsFor, packageDays, packageExtras, packageMinimumDays, packagePrice, restDayCount, type DayPlanRow, type PackageOption } from "../lib/package";
+import { loadHelpManual, readHelpManual } from "../lib/help";
 import { renderPackageHtml } from "../lib/package-document";
 import { buildQuote, quoteOptions, type QuoteInput } from "../lib/quote";
 import { loadCatalog } from "../lib/rates";
@@ -868,6 +869,7 @@ async function assertOfficeRequests(savedIds: number[]) {
     await assertBadRecordIds(editorCookie, managerCookie, ownerCookie, saved.body.id);
     await assertTourDeleteNotFound(editorCookie, managerCookie);
     await assertNulText(editorCookie);
+    await assertHelpPage(editorCookie, managerCookie, ownerCookie);
     await assertDirectUploads(editorCookie, managerCookie);
     await assertRefusedSaveCleanup(editorCookie);
     await assertEmptyOfficeSave(editorCookie);
@@ -1007,7 +1009,7 @@ async function assertRoles(owner: SessionUser, editorCookie: string, managerCook
     const salesRequests = await officeGet("/api/office/requests", salesCookie);
     if (salesRequests.status !== 403) throw new Error(`The rates.edit role request list returned ${salesRequests.status}.`);
     const salesHome = await officePage("/office", salesCookie);
-    if (salesHome.status !== 200 || sidebarLinks(salesHome.html).join(" ") !== "/office /office/rates") {
+    if (salesHome.status !== 200 || sidebarLinks(salesHome.html).join(" ") !== "/office /office/rates /office/help") {
       throw new Error(`The rates.edit role sidebar shows ${sidebarLinks(salesHome.html).join(" ")}.`);
     }
     if (salesHome.html.includes("Latest requests") || salesHome.html.includes("New requests")) throw new Error("The rates.edit role dashboard shows guest requests.");
@@ -1044,7 +1046,7 @@ async function assertRoles(owner: SessionUser, editorCookie: string, managerCook
       throw new Error("The Editor was signed out, or the session still shows content.edit.");
     }
     const editorHome = await officePage("/office", editorCookie);
-    if (editorHome.status !== 200 || sidebarLinks(editorHome.html).join(" ") !== "/office /office/requests") {
+    if (editorHome.status !== 200 || sidebarLinks(editorHome.html).join(" ") !== "/office /office/requests /office/help") {
       throw new Error(`After losing content.edit the Editor sidebar shows ${sidebarLinks(editorHome.html).join(" ")}.`);
     }
     const editorTours = await officePage("/office/tours", editorCookie);
@@ -1185,8 +1187,10 @@ const OFFICE_LINKS_BY_ROLE = {
     // T-63: the Roles page, next to Users (BR-123).
     "/office/roles",
     "/office/backup",
+    // T-80: Help, for every role (BR-151).
+    "/office/help",
   ],
-  manager: ["/office", "/office/requests", "/office/rates"],
+  manager: ["/office", "/office/requests", "/office/rates", "/office/help"],
   editor: [
     "/office",
     "/office/requests",
@@ -1197,6 +1201,7 @@ const OFFICE_LINKS_BY_ROLE = {
     "/office/reviews",
     "/office/slides",
     "/office/site",
+    "/office/help",
   ],
 };
 
@@ -1608,6 +1613,42 @@ async function assertDirectUploads(editorCookie: string, managerCookie: string) 
 
 // T-54: text with a NUL character is refused before any query, instead of Postgres failing with a
 // 500. Text without it, including Urdu and emoji, still saves.
+// T-80 (BR-151, BR-153): every role opens the office manual, and the reader turns nothing in the
+// file into HTML.
+async function assertHelpPage(editorCookie: string, managerCookie: string, ownerCookie: string) {
+  const signedOut = await officePage("/office/help", "");
+  if (signedOut.status < 300 || signedOut.status >= 400) throw new Error(`The Help page with no cookie returned ${signedOut.status}.`);
+  const manual = loadHelpManual();
+  const headings = manual.blocks.flatMap((block) => (block.kind === "heading" && block.level > 1 ? [block.id] : []));
+  const pictures = manual.blocks.filter((block) => block.kind === "picture").length;
+  if (manual.sections.length < 5 || pictures < 12) {
+    throw new Error(`The office manual has ${manual.sections.length} sections and ${pictures} pictures.`);
+  }
+  for (const [who, cookie] of [["Owner", ownerCookie], ["Manager", managerCookie], ["Editor", editorCookie]] as const) {
+    const page = await officePage("/office/help", cookie);
+    if (page.status !== 200) throw new Error(`The Help page for the ${who} returned ${page.status}.`);
+    const missing = headings.filter((id) => !page.html.includes(`id="${id}"`));
+    if (missing.length > 0) throw new Error(`The Help page for the ${who} is missing ${missing.join(", ")}.`);
+    if (!page.html.includes('href="/office/help"')) throw new Error(`The ${who} has no Help item in the side menu.`);
+    if (!page.html.includes("Download PDF")) throw new Error(`The Help page for the ${who} has no Download PDF button.`);
+    if (!page.html.includes('dir="rtl" lang="ur"')) throw new Error(`The Help page for the ${who} has no Urdu note.`);
+  }
+
+  const test = readHelpManual(
+    "# Test\n\n## One\n\n<script>alert(1)</script>\n\n![Outside](https://example.com/x.png)\n\n![Missing](/help/missing.png)\n\n> **اردو:** نوٹ\n",
+    () => null,
+  );
+  const kinds = test.blocks.map((block) => block.kind).join(",");
+  if (kinds !== "heading,heading,paragraph,paragraph,paragraph,note") throw new Error(`The test manual read as ${kinds}.`);
+  const script = test.blocks[2];
+  if (script.kind !== "paragraph" || script.text[0].text !== "<script>alert(1)</script>") throw new Error("A script line in the manual was not kept as text.");
+  const outside = test.blocks[3];
+  if (outside.kind !== "paragraph" || !outside.text[0].text.includes("example.com")) throw new Error("A picture outside /help/ was not shown as text.");
+  const note = test.blocks[5];
+  if (note.kind !== "note" || !note.urdu) throw new Error("An Urdu note was not read right to left.");
+  console.log("Help page: signed out goes to login; Owner, Manager, and Editor see every heading; the reader keeps HTML as text.");
+}
+
 async function assertNulText(editorCookie: string) {
   const NUL = "\u0000";
   const nulError = "Some text has a character that cannot be saved.";
