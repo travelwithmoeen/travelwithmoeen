@@ -35,6 +35,28 @@ const TAOBAT_SHEET_PLACE = "Neelum Taobat Arang Kel";
 const TAOBAT_PLACE = "Taobat";
 // Air rate rows are stored with this start city, whichever city the flight leaves from.
 export const AIR_RATE_CITY = "Air";
+// T-37h (design section 5): Hotel only uses the place's Islamabad road rate row for the grade, or its
+// Air row when it has no Islamabad road row.
+const HOTEL_ONLY_CITY = "Islamabad";
+
+// T-37h (BR-31, BR-50, sign-off rows S-3 to S-8): the three hotel choices. With hotel has a hotel and
+// the other services. No hotel keeps the other services and drops the hotel. Hotel only is the hotel
+// nights alone. The default is one constant, so a change from Moeen is one line plus its check.
+export const HOTEL_CHOICES = ["with", "none", "only"] as const;
+export type HotelChoice = (typeof HOTEL_CHOICES)[number];
+export const DEFAULT_HOTEL_CHOICE: HotelChoice = "with";
+export const HOTEL_CHOICE_LABELS: Record<HotelChoice, string> = { with: "With hotel", none: "No hotel", only: "Hotel only" };
+
+export function isHotelChoice(value: unknown): value is HotelChoice {
+  return HOTEL_CHOICES.includes(value as HotelChoice);
+}
+
+// Reads a hotel choice sent in a form or a request. Blank is the default. Anything else is refused.
+export function readHotelChoice(raw: string): { ok: true; choice: HotelChoice } | { ok: false; error: string } {
+  const text = raw.trim();
+  if (!text) return { ok: true, choice: DEFAULT_HOTEL_CHOICE };
+  return isHotelChoice(text) ? { ok: true, choice: text } : { ok: false, error: "Choose With hotel, No hotel, or Hotel only." };
+}
 
 export type HotelRateRow = {
   place: string;
@@ -112,7 +134,9 @@ export type RateCatalog = {
   meals: MealRateRow[];
 };
 
-export type NightEdit = { night: number; rate: number; hotelName?: string };
+// BR-46 and BR-84: a night changed on the office Quote screen. It has a typed rate for every room that
+// night, or a grade, which uses that grade's rate row for the night's priced-as place.
+export type NightEdit = { night: number; rate?: number; grade?: string; hotelName?: string };
 export type DayEdit = {
   day: number;
   cleared?: boolean;
@@ -123,6 +147,8 @@ export type DayEdit = {
 };
 
 export type QuoteInput = {
+  // T-37h: With hotel when it is left out. Hotel only has days of the nights plus one.
+  hotelChoice?: HotelChoice;
   place: string;
   startCity: string;
   mode: TripMode;
@@ -167,6 +193,7 @@ export type QuoteLine = { label: string; amount: number; working: string };
 
 export type QuoteSuccess = {
   ok: true;
+  hotelChoice: HotelChoice;
   subtotal: number;
   profit: number;
   total: number;
@@ -228,26 +255,44 @@ export function airFares(air: AirExtraRow, start: StartCityRow, rules: PricingRu
 }
 
 export function buildQuote(input: QuoteInput, catalog: RateCatalog): QuoteResult {
+  // T-37h (BR-31, BR-32): With hotel has a hotel and transport, No hotel has transport only, and Hotel
+  // only has the hotel nights only.
+  const choice = input.hotelChoice ?? DEFAULT_HOTEL_CHOICE;
+  if (!isHotelChoice(choice)) {
+    return { ok: false, error: "Choose With hotel, No hotel, or Hotel only." };
+  }
+  const withHotel = choice !== "none";
+  const transport = choice !== "only";
   // BR-19, BR-20, BR-91: a trip starts only from a start city that starts that kind of trip, so a
-  // road trip from Karachi is refused while Karachi starts air trips only.
-  const start = findStartCity(catalog.startCities, input.startCity);
-  if (!start) {
-    return { ok: false, error: "Choose a start city." };
+  // road trip from Karachi is refused while Karachi starts air trips only. Hotel only has no trip.
+  const start = transport ? findStartCity(catalog.startCities, input.startCity) : undefined;
+  if (transport) {
+    if (!start) {
+      return { ok: false, error: "Choose a start city." };
+    }
+    if (input.mode === "road" && !start.road) {
+      return { ok: false, error: `A road trip cannot start in ${start.name}.` };
+    }
+    if (input.mode === "air" && !start.air) {
+      return { ok: false, error: `An air trip cannot start in ${start.name}.` };
+    }
   }
-  if (input.mode === "road" && !start.road) {
-    return { ok: false, error: `A road trip cannot start in ${start.name}.` };
-  }
-  if (input.mode === "air" && !start.air) {
-    return { ok: false, error: `An air trip cannot start in ${start.name}.` };
-  }
-  if (!isGrade(input.grade)) {
-    return { ok: false, error: "Choose Deluxe, Executive, Luxury, or Ultra Luxury." };
-  }
-  if (input.grade === "Premier") {
-    return { ok: false, error: "Premier is not offered." };
+  // No hotel has no hotel and no meals, so its grade prices nothing.
+  if (withHotel) {
+    if (!isGrade(input.grade)) {
+      return { ok: false, error: "Choose Deluxe, Executive, Luxury, or Ultra Luxury." };
+    }
+    if (input.grade === "Premier") {
+      return { ok: false, error: "Premier is not offered." };
+    }
   }
   if (!Number.isInteger(input.days) || input.days < 1 || input.days > MAX_DAYS) {
-    return { ok: false, error: "Enter a trip of 1 to 60 days." };
+    return { ok: false, error: choice === "only" ? `Enter 1 to ${MAX_DAYS - 1} nights.` : `Enter a trip of 1 to ${MAX_DAYS} days.` };
+  }
+  // A package with neither a hotel nor other services is refused. Hotel only with no nights is that
+  // package.
+  if (choice === "only" && input.days < 2) {
+    return { ok: false, error: "Hotel only needs at least one night." };
   }
   if (!whole(input.adults) || !whole(input.children) || !whole(input.lapInfants) || !whole(input.seatInfants)) {
     return { ok: false, error: "Enter a number for each traveler." };
@@ -260,22 +305,31 @@ export function buildQuote(input: QuoteInput, catalog: RateCatalog): QuoteResult
   if (!rules) {
     return { ok: false, error: "The pricing rules are not stored yet." };
   }
-  const mealRate = catalog.meals.find((row) => row.grade === input.grade);
-  if ((input.meals || input.lunch) && !mealRate) {
+  // No hotel has no meals (design section 5). Hotel only keeps them.
+  const dinner = withHotel && input.meals;
+  const lunch = withHotel && Boolean(input.lunch);
+  const mealRate = withHotel ? catalog.meals.find((row) => row.grade === input.grade) : undefined;
+  if ((dinner || lunch) && !mealRate) {
     return { ok: false, error: "No meal rate is stored for that grade." };
   }
 
   const place = storedPlace(input.place);
-  const city = input.mode === "air" ? AIR_RATE_CITY : start.name;
-  const hotel = catalog.hotels.find(
-    (row) => row.place === place && row.startCity === city && row.grade === input.grade && row.offered,
-  );
-  if (!hotel) {
-    return { ok: false, error: "No hotel rate is stored for that trip." };
+  // The start city or Air the transport rates are stored under.
+  const tripCity = start ? (input.mode === "air" ? AIR_RATE_CITY : start.name) : "";
+  const offeredRow = (rowPlace: string, rowCity: string, grade: string) =>
+    catalog.hotels.find((row) => row.place === rowPlace && row.startCity === rowCity && row.grade === grade && row.offered);
+  let hotel: HotelRateRow | undefined;
+  if (withHotel) {
+    hotel = transport ? offeredRow(place, tripCity, input.grade) : (offeredRow(place, HOTEL_ONLY_CITY, input.grade) ?? offeredRow(place, AIR_RATE_CITY, input.grade));
+    if (!hotel) {
+      return { ok: false, error: transport ? "No hotel rate is stored for that trip." : `No hotel rate is stored for ${place || "that place"}.` };
+    }
   }
+  // The start city or Air the hotel rates are stored under.
+  const hotelCity = hotel?.startCity ?? tripCity;
 
-  const other = vehicleKey(input.vehicle) === "other";
-  let vehicleName = input.vehicle.trim();
+  const other = transport && vehicleKey(input.vehicle) === "other";
+  let vehicleName = transport ? input.vehicle.trim() : "";
   let rent = 0;
   let fuel = 0;
   let toll = 0;
@@ -299,11 +353,11 @@ export function buildQuote(input: QuoteInput, catalog: RateCatalog): QuoteResult
     toll = input.otherToll;
     vehicleSeats = input.otherSeats;
     vehicleName = input.otherNote?.trim() || "Other";
-  } else {
+  } else if (transport) {
     const vehicle = catalog.vehicles.find(
       (row) =>
         row.place === place &&
-        row.startCity === city &&
+        row.startCity === tripCity &&
         row.mode === input.mode &&
         row.live &&
         vehicleKey(row.vehicle) === vehicleKey(input.vehicle),
@@ -317,17 +371,20 @@ export function buildQuote(input: QuoteInput, catalog: RateCatalog): QuoteResult
     vehicleSeats = vehicle.seats;
     vehicleName = vehicle.vehicle;
   }
-  if (vehicleSeats < 1) {
+  if (transport && vehicleSeats < 1) {
     return { ok: false, error: "That vehicle has no seats." };
   }
 
-  const autoRooms = input.share === "twin" ? Math.ceil(seats / TWIN_ROOM_PEOPLE) : Math.ceil(seats / rules.peoplePerRoom);
-  const rooms = input.roomCount ?? autoRooms;
-  if (!Number.isInteger(rooms) || rooms < 1) {
-    return { ok: false, error: "Enter the rooms." };
-  }
-  if (rooms > MAX_COUNT) {
-    return { ok: false, error: `Enter ${MAX_COUNT} rooms or fewer.` };
+  // No hotel has no rooms. Hotel only counts its rooms from the party, as With hotel does.
+  const autoRooms = !withHotel ? 0 : input.share === "twin" ? Math.ceil(seats / TWIN_ROOM_PEOPLE) : Math.ceil(seats / rules.peoplePerRoom);
+  const rooms = withHotel ? (input.roomCount ?? autoRooms) : 0;
+  if (withHotel) {
+    if (!Number.isInteger(rooms) || rooms < 1) {
+      return { ok: false, error: "Enter the rooms." };
+    }
+    if (rooms > MAX_COUNT) {
+      return { ok: false, error: `Enter ${MAX_COUNT} rooms or fewer.` };
+    }
   }
   // T-55 (BR-84, sign-off row S-11): only the rooms that hold a third guest use the 3-share rate, and
   // the other rooms use the twin rate. The 3-share rooms are seats minus twice the rooms, from 0 up to
@@ -335,66 +392,94 @@ export function buildQuote(input: QuoteInput, catalog: RateCatalog): QuoteResult
   const tripleRooms =
     input.share === "triple" ? rooms : input.share === "twin" ? 0 : Math.min(Math.max(seats - TWIN_ROOM_PEOPLE * rooms, 0), rooms);
   const twinRooms = rooms - tripleRooms;
-  const nightsCount = input.days > 1 ? input.days - 1 : 0;
-  // BR-112: each night's rate row. The quote's own row unless the night's priced-as place has an
-  // offered row for the same start city or Air and grade.
-  const nightRow = (night: number) => {
-    const pricePlace = storedPlace(input.pricePlaces?.[night - 1] ?? "");
-    if (!pricePlace || pricePlace === place) return hotel;
-    return (
-      catalog.hotels.find((row) => row.place === pricePlace && row.startCity === city && row.grade === input.grade && row.offered) ?? hotel
-    );
+  // BR-31: nights are the days minus one when the package has a hotel, and none on No hotel.
+  const nightsCount = withHotel && input.days > 1 ? input.days - 1 : 0;
+  // BR-112: a night's rate row for a grade. The quote's own place unless the night's priced-as place
+  // has an offered row for the same start city or Air and grade. Hotel only has no priced-as places,
+  // so every night is at its place.
+  const gradeRow = (night: number, grade: string) => {
+    const own = offeredRow(place, hotelCity, grade);
+    const pricePlace = transport ? storedPlace(input.pricePlaces?.[night - 1] ?? "") : "";
+    if (!pricePlace || pricePlace === place) return own;
+    return offeredRow(pricePlace, hotelCity, grade) ?? own;
   };
+  const nightRow = (night: number) => gradeRow(night, input.grade) ?? (hotel as HotelRateRow);
+  // T-37h (BR-46, BR-84): Change per night is With hotel only. Each changed night has a typed rate, or
+  // a guest grade with a rate row for that night.
+  const nightEdits = choice === "with" ? (input.nightEdits ?? []).filter((edit) => edit.night >= 1 && edit.night <= nightsCount) : [];
+  const editRows = new Map<number, HotelRateRow>();
+  for (const edit of nightEdits) {
+    if (edit.rate !== undefined) {
+      if (!whole(edit.rate)) return { ok: false, error: `Enter the rate for night ${edit.night}.` };
+      continue;
+    }
+    if (!edit.grade || !GUEST_GRADES.includes(edit.grade as GuestGrade)) {
+      return { ok: false, error: `Choose a grade or type a rate for night ${edit.night}.` };
+    }
+    const row = gradeRow(edit.night, edit.grade);
+    if (!row) return { ok: false, error: `No ${edit.grade} hotel rate is stored for night ${edit.night}.` };
+    editRows.set(edit.night, row);
+  }
   const roomsCost = (row: HotelRateRow) => row.triple * tripleRooms + row.twin * twinRooms;
+  // "1 room × 6,000 twin", or both kinds of room in brackets, so a count after them multiplies both.
+  const roomsText = (row: HotelRateRow) => {
+    const roomParts: string[] = [];
+    if (tripleRooms > 0) roomParts.push(`${countText(tripleRooms, "room", "rooms")} × ${rupeeText(row.triple)} 3-share`);
+    if (twinRooms > 0) roomParts.push(`${countText(twinRooms, "room", "rooms")} × ${rupeeText(row.twin)} twin`);
+    return roomParts.length > 1 ? `(${roomParts.join(" + ")})` : roomParts[0];
+  };
+  // A night with both kinds of room keeps the average room rate on its line, and the hotel cost uses
+  // the exact sum.
+  const averageRate = (row: HotelRateRow) => (tripleRooms === 0 ? row.twin : twinRooms === 0 ? row.triple : Math.round(roomsCost(row) / rooms));
   const nights: NightLine[] = [];
   let hotelCost = 0;
   // Plain nights are counted together for each rate row, in the order the trip reaches them.
   const plainGroups: { row: HotelRateRow; count: number }[] = [];
+  const editedParts: string[] = [];
   for (let night = 1; night <= nightsCount; night += 1) {
-    const edit = input.nightEdits?.find((row) => row.night === night);
-    const row = nightRow(night);
-    const nightCost = roomsCost(row);
-    // A typed night rate is for every room that night. A night with both kinds of room keeps the
-    // average room rate on its line, and the hotel cost uses the exact sum.
-    hotelCost += edit ? edit.rate * rooms : nightCost;
-    if (!edit) {
-      const group = plainGroups.find((item) => item.row === row);
-      if (group) group.count += 1;
-      else plainGroups.push({ row, count: 1 });
+    const edit = nightEdits.find((row) => row.night === night);
+    if (edit && edit.rate !== undefined) {
+      // A typed night rate is for every room that night.
+      hotelCost += edit.rate * rooms;
+      nights.push({ night, rate: edit.rate, hotelName: edit.hotelName?.trim() || nightRow(night).hotelName });
+      editedParts.push(`${countText(rooms, "room", "rooms")} × ${rupeeText(edit.rate)} on night ${night}`);
+      continue;
     }
-    nights.push({
-      night,
-      rate: edit ? edit.rate : tripleRooms === 0 ? row.twin : twinRooms === 0 ? row.triple : Math.round(nightCost / rooms),
-      hotelName: edit?.hotelName?.trim() || row.hotelName,
-    });
+    const row = editRows.get(night) ?? nightRow(night);
+    hotelCost += roomsCost(row);
+    nights.push({ night, rate: averageRate(row), hotelName: edit?.hotelName?.trim() || row.hotelName });
+    if (edit) {
+      // A night with a picked grade names it.
+      editedParts.push(`${roomsText(row)} on night ${night}, ${row.grade}`);
+      continue;
+    }
+    const group = plainGroups.find((item) => item.row === row);
+    if (group) group.count += 1;
+    else plainGroups.push({ row, count: 1 });
   }
-  const editedNights = nights.filter((night) => input.nightEdits?.some((row) => row.night === night.night));
   const hotelParts: string[] = [];
   for (const group of plainGroups) {
-    const roomParts: string[] = [];
-    if (tripleRooms > 0) roomParts.push(`${countText(tripleRooms, "room", "rooms")} × ${rupeeText(group.row.triple)} 3-share`);
-    if (twinRooms > 0) roomParts.push(`${countText(twinRooms, "room", "rooms")} × ${rupeeText(group.row.twin)} twin`);
-    // With both kinds of room, the rooms are in brackets, so the nights multiply both.
-    const roomsText = roomParts.length > 1 ? `(${roomParts.join(" + ")})` : roomParts[0];
     // A night priced as another place names that place.
-    const where = group.row === hotel ? "" : ` in ${group.row.place}`;
-    hotelParts.push(`${roomsText} × ${countText(group.count, "night", "nights")}${where}`);
+    const where = group.row.place === place ? "" : ` in ${group.row.place}`;
+    hotelParts.push(`${roomsText(group.row)} × ${countText(group.count, "night", "nights")}${where}`);
   }
-  for (const night of editedNights) {
-    hotelParts.push(`${countText(rooms, "room", "rooms")} × ${rupeeText(night.rate)} on night ${night.night}`);
-  }
-  const hotelWorking = hotelParts.length > 0 ? hotelParts.join(" + ") : "No hotel nights";
+  hotelParts.push(...editedParts);
+  // A one-day trip has no night. The working still reads as its amount, 0.
+  const hotelWorking = hotelParts.length > 0 ? hotelParts.join(" + ") : "0 nights";
 
-  const autoVehicleCount = Math.ceil(seats / vehicleSeats);
-  const vehicleCount = input.vehicleCount ?? autoVehicleCount;
-  if (!Number.isInteger(vehicleCount) || vehicleCount < 1) {
-    return { ok: false, error: "Enter the vehicles." };
-  }
-  if (vehicleCount > MAX_COUNT) {
-    return { ok: false, error: `Enter ${MAX_COUNT} vehicles or fewer.` };
+  // Hotel only has no vehicle, so it has no vehicle count and no days of transport.
+  const autoVehicleCount = transport ? Math.ceil(seats / vehicleSeats) : 0;
+  const vehicleCount = transport ? (input.vehicleCount ?? autoVehicleCount) : 0;
+  if (transport) {
+    if (!Number.isInteger(vehicleCount) || vehicleCount < 1) {
+      return { ok: false, error: "Enter the vehicles." };
+    }
+    if (vehicleCount > MAX_COUNT) {
+      return { ok: false, error: `Enter ${MAX_COUNT} vehicles or fewer.` };
+    }
   }
   const days: DayLine[] = [];
-  for (let day = 1; day <= input.days; day += 1) {
+  for (let day = 1; transport && day <= input.days; day += 1) {
     const edit = input.dayEdits?.find((row) => row.day === day);
     if (!edit || edit.cleared) {
       days.push({
@@ -422,7 +507,7 @@ export function buildQuote(input: QuoteInput, catalog: RateCatalog): QuoteResult
     const named = catalog.vehicles.find(
       (row) =>
         row.place === place &&
-        row.startCity === city &&
+        row.startCity === tripCity &&
         row.mode === input.mode &&
         row.live &&
         vehicleKey(row.vehicle) === vehicleKey(replacement),
@@ -455,19 +540,25 @@ export function buildQuote(input: QuoteInput, catalog: RateCatalog): QuoteResult
   );
   const vehicleWorking =
     dayGroups.length === 0
-      ? "No vehicle on any day"
+      ? "0 days with a vehicle"
       : `${vehicleCount} × ${dayGroups.length === 1 ? `${dayGroups[0].vehicle} · ` : ""}(${[...daySums, `${rupeeText(toll)} toll`].join(" + ")})`;
-  const guideCost = input.guide ? rules.guidePerDay * input.days : 0;
+  // Hotel only has no guide (design section 5).
+  const guideCost = transport && input.guide ? rules.guidePerDay * input.days : 0;
   // Infants are not counted for meals or breakfast.
   const mealPeople = input.adults + input.children;
-  const dinnerCost = input.meals && mealRate ? mealRate.dinner * nightsCount * mealPeople : 0;
-  const lunchCost = input.lunch && mealRate ? mealRate.lunch * mealPeople * input.days : 0;
-  const breakfastCost = input.mode === "road" && input.days > 1 ? rules.breakfastPerPerson * mealPeople : 0;
+  // Hotel only keeps Dinner for each night, and Lunch for the nights plus one, which are its days.
+  const dinnerCost = dinner && mealRate ? mealRate.dinner * nightsCount * mealPeople : 0;
+  const lunchCost = lunch && mealRate ? mealRate.lunch * mealPeople * input.days : 0;
+  // BR-38: arrival breakfast is With hotel only, on a road trip longer than one day.
+  const breakfastCost = choice === "with" && input.mode === "road" && input.days > 1 ? rules.breakfastPerPerson * mealPeople : 0;
   // BR-42 and BR-91: the long-route extra, such as Lahore's 5,000 per vehicle for each day after day 3.
-  const longRouteDays = input.mode === "road" && start.longRouteAfterDays !== null ? Math.max(input.days - start.longRouteAfterDays, 0) : 0;
-  const longRouteCost = start.longRoutePerVehicleDay * longRouteDays * vehicleCount;
+  // It needs transport, so Hotel only has none.
+  const longRouteDays = start && input.mode === "road" && start.longRouteAfterDays !== null ? Math.max(input.days - start.longRouteAfterDays, 0) : 0;
+  const longRouteCost = start ? start.longRoutePerVehicleDay * longRouteDays * vehicleCount : 0;
 
   // BR-89: the office can leave the tickets out of an air quote. The rest of the air extras stay.
+  // BR-39 and BR-41: the air extras need transport, so Hotel only has none. The sticker also needs a
+  // hotel, so No hotel has no sticker.
   const tickets = input.tickets !== false;
   let ticketWorking = "";
   let ticketCost = 0;
@@ -475,7 +566,7 @@ export function buildQuote(input: QuoteInput, catalog: RateCatalog): QuoteResult
   let entryCost = 0;
   let infantExtraCost = 0;
   let stickerCost = 0;
-  if (input.mode === "air") {
+  if (start && input.mode === "air") {
     const { adultFare, childFare } = airFares(catalog.air, start, rules);
     if (tickets) {
       ticketCost =
@@ -495,25 +586,25 @@ export function buildQuote(input: QuoteInput, catalog: RateCatalog): QuoteResult
     entryCost = catalog.air.entry * mealPeople;
     infantExtraCost = catalog.air.infantExtra * (input.lapInfants + input.seatInfants);
     // T-55 (BR-41, sign-off row S-10): the sticker is per vehicle, not per room.
-    stickerCost = catalog.air.sticker * vehicleCount;
+    stickerCost = withHotel ? catalog.air.sticker * vehicleCount : 0;
   }
 
   // T-55 (BR-27, sign-off row S-12): a jeep for each group of the line's people, counting adults and
-  // children. Infants are not counted.
+  // children. Infants are not counted. Hotel only has no jeeps.
   const jeepCosts = catalog.jeeps
-    .filter((line) => line.live && line.place === place && (line.mode === "both" || line.mode === input.mode))
+    .filter((line) => transport && line.live && line.place === place && (line.mode === "both" || line.mode === input.mode))
     .map((line) => {
       const jeeps = Math.ceil(mealPeople / line.people);
       return { label: line.label, amount: line.amount * jeeps, working: `${countText(jeeps, "jeep", "jeeps")} × ${rupeeText(line.amount)}` };
     });
-  const extras = (input.paidExtras ?? []).filter((extra) => extra.name.trim() && extra.amount > 0);
+  // Hotel only has no paid extras.
+  const extras = transport ? (input.paidExtras ?? []).filter((extra) => extra.name.trim() && extra.amount > 0) : [];
 
   const people = (count: number) => countText(count, "person", "people");
   const infants = input.lapInfants + input.seatInfants;
-  const lines: QuoteLine[] = [
-    { label: "Vehicle", amount: vehicleCost, working: vehicleWorking },
-    { label: "Hotel", amount: hotelCost, working: hotelWorking },
-  ];
+  const lines: QuoteLine[] = [];
+  if (transport) lines.push({ label: "Vehicle", amount: vehicleCost, working: vehicleWorking });
+  if (withHotel) lines.push({ label: "Hotel", amount: hotelCost, working: hotelWorking });
   if (guideCost > 0) lines.push({ label: "Guide", amount: guideCost, working: `${rupeeText(rules.guidePerDay)} × ${countText(input.days, "day", "days")}` });
   if (dinnerCost > 0 && mealRate) {
     lines.push({ label: "Dinner", amount: dinnerCost, working: `${people(mealPeople)} × ${rupeeText(mealRate.dinner)} × ${countText(nightsCount, "night", "nights")}` });
@@ -522,7 +613,7 @@ export function buildQuote(input: QuoteInput, catalog: RateCatalog): QuoteResult
     lines.push({ label: "Lunch", amount: lunchCost, working: `${people(mealPeople)} × ${rupeeText(mealRate.lunch)} × ${countText(input.days, "day", "days")}` });
   }
   if (breakfastCost > 0) lines.push({ label: "Arrival breakfast", amount: breakfastCost, working: `${people(mealPeople)} × ${rupeeText(rules.breakfastPerPerson)}` });
-  if (longRouteCost > 0) {
+  if (start && longRouteCost > 0) {
     lines.push({
       label: `${start.name} road extra`,
       amount: longRouteCost,
@@ -537,6 +628,11 @@ export function buildQuote(input: QuoteInput, catalog: RateCatalog): QuoteResult
   for (const jeep of jeepCosts) lines.push(jeep);
   for (const extra of extras) lines.push({ label: extra.name.trim(), amount: extra.amount, working: `${rupeeText(extra.amount)} added by staff` });
 
+  // A package with neither a hotel nor other services is refused, so No hotel needs a line above 0.
+  if (choice === "none" && !lines.some((line) => line.amount > 0)) {
+    return { ok: false, error: "No hotel needs at least one other service. Keep a vehicle on one day, or add a service." };
+  }
+
   const subtotal = lines.reduce((sum, line) => sum + line.amount, 0);
   const margin = input.seasonPercent ?? catalog.seasonPercent;
   if (!isMarginPercent(margin)) {
@@ -544,7 +640,7 @@ export function buildQuote(input: QuoteInput, catalog: RateCatalog): QuoteResult
   }
   const profit = Math.round((subtotal * margin) / 100);
   const averageNightly = nightsCount > 0 ? nights.reduce((sum, night) => sum + night.rate, 0) / nightsCount : 0;
-  const twins = catalog.hotels.filter((row) => row.place === place && row.startCity === city);
+  const twins = catalog.hotels.filter((row) => row.place === place && row.startCity === hotelCity);
   let averageGrade = "";
   let nearestGrade = false;
   if (twins.length > 0 && nightsCount > 0) {
@@ -562,6 +658,7 @@ export function buildQuote(input: QuoteInput, catalog: RateCatalog): QuoteResult
 
   return {
     ok: true,
+    hotelChoice: choice,
     subtotal,
     profit,
     total: subtotal + profit,
@@ -577,7 +674,7 @@ export function buildQuote(input: QuoteInput, catalog: RateCatalog): QuoteResult
     autoVehicleCount,
     autoRooms,
     vehicleName,
-    hotelName: nights[0]?.hotelName || hotel.hotelName,
+    hotelName: hotel ? nights[0]?.hotelName || hotel.hotelName : "",
   };
 }
 
@@ -586,6 +683,9 @@ export type QuoteOptions = {
   startCities: Record<TripMode, string[]>;
   // For each travel mode and start city, the places that can be quoted, by name.
   places: Record<TripMode, Record<string, string[]>>;
+  // T-37h (design section 5): the places Hotel only offers, which have an offered hotel rate row for
+  // Islamabad road or for Air.
+  hotelOnly: string[];
 };
 
 type OfferedHotel = Pick<HotelRateRow, "place" | "startCity" | "offered">;
@@ -597,7 +697,7 @@ type OfferedStart = Pick<StartCityRow, "name" | "road" | "air">;
 // rate and a live vehicle rate for them, so a place with hotel rates only is not a trip on its own.
 // Air rates are stored under one start city, so every air start city offers the same places.
 export function quoteOptions(hotels: OfferedHotel[], vehicles: LiveVehicle[], startCities: OfferedStart[]): QuoteOptions {
-  const options: QuoteOptions = { startCities: { road: [], air: [] }, places: { road: {}, air: {} } };
+  const options: QuoteOptions = { startCities: { road: [], air: [] }, places: { road: {}, air: {} }, hotelOnly: [] };
   for (const mode of ["road", "air"] as const) {
     for (const start of startCities) {
       if (!start[mode]) continue;
@@ -608,5 +708,7 @@ export function quoteOptions(hotels: OfferedHotel[], vehicles: LiveVehicle[], st
       options.places[mode][start.name] = [...places].sort((a, b) => a.localeCompare(b));
     }
   }
+  const hotelOnly = new Set(hotels.filter((row) => row.offered && (row.startCity === HOTEL_ONLY_CITY || row.startCity === AIR_RATE_CITY)).map((row) => row.place));
+  options.hotelOnly = [...hotelOnly].sort((a, b) => a.localeCompare(b));
   return options;
 }

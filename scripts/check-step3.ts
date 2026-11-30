@@ -865,6 +865,7 @@ async function assertOfficeRequests(savedIds: number[]) {
     await assertPackageDocument(editorCookie, managerCookie, ownerCookie);
     await assertPackageCases(managerCookie);
     await assertQuoteScreenV2(editorCookie, managerCookie);
+    await assertHotelChoices(editorCookie, managerCookie);
     await assertBadRecordIds(editorCookie, managerCookie, ownerCookie, saved.body.id);
     await assertTourDeleteNotFound(editorCookie, managerCookie);
     await assertNulText(editorCookie);
@@ -1297,13 +1298,16 @@ async function assertQuoteEditsThroughRoutes(managerCookie: string) {
 
   const [before] = await db.select({ value: max(quotes.id) }).from(quotes);
   const form = new FormData();
-  for (const [key, value] of Object.entries({ kind: "quote", ...SKARDU_QUOTE, night: "2", nightRate: "20000", seasonPercent: "" })) {
+  for (const [key, value] of Object.entries({ kind: "quote", ...SKARDU_QUOTE, seasonPercent: "" })) {
     if (typeof value === "boolean") {
       if (value) form.set(key, "on");
     } else {
       form.set(key, String(value));
     }
   }
+  // T-37h: Change per night sends each changed night as nightNumber, nightGrade, nightRate, and
+  // nightHotel, in the same order.
+  for (const [key, value] of [["nightNumber", "2"], ["nightGrade", ""], ["nightRate", "20000"], ["nightHotel", ""]]) form.append(key, value);
   const saved = await officePost("/api/office/rates", form, managerCookie);
   const [afterRow] = await db.select({ value: max(quotes.id) }).from(quotes);
   const savedId = afterRow?.value && afterRow.value !== before?.value ? afterRow.value : null;
@@ -2541,7 +2545,7 @@ async function assertPackageDocument(editorCookie: string, managerCookie: string
 
     // BR-112: a typed night rate changes the quote's own grade only: Deluxe nights of 10,000, 20,000
     // typed, 10,000, and 10,000. Executive, Luxury, and Ultra Luxury do not change.
-    const typedId = await saveQuote({ night: "2", nightRate: "20000", nightHotel: "Typed Hotel" });
+    const typedId = await saveQuote({ nightNumber: "2", nightGrade: "", nightRate: "20000", nightHotel: "Typed Hotel" });
     const typedNights = await db.select().from(quoteNights).where(eq(quoteNights.quoteId, typedId)).orderBy(quoteNights.night);
     if (typedNights.map((night) => night.typed).join() !== "false,true,false,false") throw new Error("The typed night was not marked.");
     await savePackage(typedId, good, {}, managerCookie, 200, "The typed quote's package save");
@@ -2939,6 +2943,281 @@ async function assertQuoteScreenV2(editorCookie: string, managerCookie: string) 
 
   // The Skardu test is still 140,400.
   if (auto.subtotal !== 117000 || auto.total !== 140400) throw new Error(`The Skardu quote is ${auto.total}, not 140,400.`);
+}
+
+// T-37h (BR-31, BR-32, BR-38, BR-39, BR-41, BR-42, BR-50, BR-84, design section 5): With hotel, No
+// hotel, and Hotel only, Change per night, and the saved choice. The checks add their own rate rows,
+// at places named in letters only, and remove them and the quotes they save afterwards.
+async function assertHotelChoices(editorCookie: string, managerCookie: string) {
+  const tag = lettersOf(Date.now());
+  const valley = `Tchoice Valley ${tag}`;
+  const airOnly = `Tchoice Airstay ${tag}`;
+  const lahoreOnly = `Tchoice Lahorestay ${tag}`;
+  const grades = ["Deluxe", "Executive", "Luxury", "Ultra Luxury"] as const;
+  const twin = { Deluxe: 10_000, Executive: 20_000, Luxury: 40_000, "Ultra Luxury": 60_000 };
+  const jeepLabel = `Tchoice jeeps ${tag}`;
+  const send = async (body: Record<string, unknown>, cookie: string) => {
+    const response = await fetch(`${siteBase()}/api/quote`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...(cookie ? { cookie } : {}) },
+      body: JSON.stringify(body),
+    });
+    return { status: response.status, body: (await response.json()) as QuoteReply & { hotelChoice?: string; rooms?: number; vehicleCount?: number; hotelName?: string; totals?: Record<string, { total?: number; error?: string }> } };
+  };
+  const base = { place: valley, startCity: "Islamabad", mode: "road", days: 5, adults: 2, children: 0, lapInfants: 0, seatInfants: 0, grade: "Deluxe", vehicle: "Prado", guide: false, meals: false, seasonPercent: 20 };
+  const office = async (extra: Record<string, unknown>) => {
+    const reply = await send({ ...base, ...extra }, managerCookie);
+    if (reply.status !== 200 || !reply.body.ok) throw new Error(`The T-37h quote ${JSON.stringify(extra)} was refused: ${reply.body.error ?? reply.status}`);
+    for (const row of reply.body.lines ?? []) {
+      const value = workingValue(row.working);
+      if (value !== row.amount) throw new Error(`The ${row.label} working of ${JSON.stringify(extra)} reads ${value}, not ${row.amount}: ${row.working}`);
+    }
+    return reply.body;
+  };
+  const refused = async (extra: Record<string, unknown>, what: string, cookie = managerCookie) => {
+    const reply = await send({ ...base, ...extra }, cookie);
+    if (reply.status !== 400 || reply.body.ok !== false || !reply.body.error) throw new Error(`${what} returned ${reply.status}, not 400.`);
+    return reply.body.error;
+  };
+  const labels = (reply: QuoteReply) => (reply.lines ?? []).map((row) => row.label);
+  const amount = (reply: QuoteReply, label: string) => reply.lines?.find((row) => row.label === label)?.amount ?? 0;
+  const [before] = await db.select({ id: max(quotes.id) }).from(quotes);
+  try {
+    await db.insert(hotelRates).values([
+      ...grades.flatMap((grade) => ["Islamabad", "Lahore", "Air"].map((startCity) => ({ place: valley, startCity, grade, twin: twin[grade] + (startCity === "Air" ? 1_000 : 0), triple: twin[grade] + 3_000, hotelName: `${grade} ${startCity} Valley` }))),
+      ...grades.map((grade) => ({ place: airOnly, startCity: "Air", grade, twin: twin[grade] + 500, triple: twin[grade] + 4_000, hotelName: `${grade} Air Airstay` })),
+      ...grades.map((grade) => ({ place: lahoreOnly, startCity: "Lahore", grade, twin: twin[grade], triple: twin[grade] + 3_000, hotelName: `${grade} Lahore Lahorestay` })),
+    ]);
+    await db.insert(vehicleRates).values([
+      { place: valley, startCity: "Islamabad", mode: "road", vehicle: "Prado", rent: 9_000, fuel: 12_000, toll: 3_000, seats: 5 },
+      { place: valley, startCity: "Lahore", mode: "road", vehicle: "Prado", rent: 11_000, fuel: 14_000, toll: 4_000, seats: 5 },
+      { place: valley, startCity: "Air", mode: "air", vehicle: "Prado", rent: 7_000, fuel: 8_000, toll: 500, seats: 5 },
+      { place: lahoreOnly, startCity: "Lahore", mode: "road", vehicle: "Prado", rent: 11_000, fuel: 14_000, toll: 4_000, seats: 5 },
+    ]);
+    await db.insert(jeepLines).values({ place: valley, mode: "both", label: jeepLabel, people: 4, amount: 6_000 });
+    // Road day plans, so the With hotel quote builds its package.
+    const plan = (part: "out_road" | "middle" | "back_road", position: number, title: string) => ({ place: valley, part, position, title, overnight: "Valley", pricePlace: null, sections: [{ label: "Morning", text: title }] });
+    await db.insert(dayPlans).values([plan("out_road", 0, "Drive in"), plan("middle", 0, "Lake day"), plan("middle", 1, "Fort day"), plan("middle", 2, "Meadow day"), plan("back_road", 0, "Drive home")]);
+    const catalog = await loadCatalog();
+    const rules = catalog.rules;
+    const deluxeMeal = catalog.meals.find((row) => row.grade === "Deluxe");
+    if (!rules || !deluxeMeal) throw new Error("The T-37h checks need the pricing rules and the Deluxe meal rate.");
+    const lahore = catalog.startCities.find((row) => row.name === "Lahore");
+    if (!lahore || lahore.longRouteAfterDays === null) throw new Error("The T-37h checks need Lahore's long-route extra.");
+
+    // 1. One road quote in each choice, by hand: 5 days, 2 adults, guide, dinner, and lunch, with the
+    // place's jeeps (2 people need 1 jeep). With hotel has everything.
+    const services = { guide: true, meals: true, lunch: true };
+    const withHotel = await office({ hotelChoice: "with", ...services });
+    const vehicle = (9_000 + 12_000) * 5 + 3_000;
+    const hotel = 4 * 10_000;
+    const guide = rules.guidePerDay * 5;
+    const dinner = deluxeMeal.dinner * 2 * 4;
+    const lunch = deluxeMeal.lunch * 2 * 5;
+    const breakfast = rules.breakfastPerPerson * 2;
+    const withWant = vehicle + hotel + guide + dinner + lunch + breakfast + 6_000;
+    if (withHotel.subtotal !== withWant || withHotel.hotelChoice !== "with") throw new Error(`With hotel is ${withHotel.subtotal}, not ${withWant} by hand.`);
+    // No hotel keeps the vehicle, the guide, and the jeeps, and drops the hotel, the meals, and the
+    // breakfast.
+    const noHotel = await office({ hotelChoice: "none", ...services });
+    const noWant = vehicle + guide + 6_000;
+    if (noHotel.subtotal !== noWant || JSON.stringify(labels(noHotel)) !== JSON.stringify(["Vehicle", "Guide", jeepLabel])) throw new Error(`No hotel is ${noHotel.subtotal} with ${labels(noHotel).join(", ")}, not ${noWant}.`);
+    if ((noHotel.nights ?? []).length !== 0 || noHotel.rooms !== 0 || noHotel.hotelName !== "") throw new Error("No hotel kept nights, rooms, or a hotel name.");
+    // Hotel only, 4 nights, is the Islamabad road row, Dinner for each night, and Lunch for the nights
+    // plus one. No vehicle, guide, jeeps, or breakfast.
+    const hotelOnly = await office({ hotelChoice: "only", nights: 4, ...services });
+    // Hotel only has no trip, so a start city, travel mode, and vehicle that price nothing change
+    // nothing. The other two choices cannot be priced from them, and staff see why.
+    const noTrip = await office({ hotelChoice: "only", nights: 4, ...services, startCity: "Nowhere", mode: "air", vehicle: "Nothing" });
+    if (noTrip.subtotal !== hotelOnly.subtotal || noTrip.totals?.with?.error !== "Choose a start city." || noTrip.totals?.only?.total !== hotelOnly.total) throw new Error(`Hotel only with no trip gave ${noTrip.subtotal} and ${JSON.stringify(noTrip.totals)}.`);
+    const onlyWant = hotel + dinner + lunch;
+    if (hotelOnly.subtotal !== onlyWant || JSON.stringify(labels(hotelOnly)) !== JSON.stringify(["Hotel", "Dinner", "Lunch"])) throw new Error(`Hotel only is ${hotelOnly.subtotal} with ${labels(hotelOnly).join(", ")}, not ${onlyWant}.`);
+    if ((hotelOnly.days ?? []).length !== 0 || hotelOnly.vehicleCount !== 0 || hotelOnly.nights?.length !== 4) throw new Error("Hotel only kept days or a vehicle, or did not have 4 nights.");
+    if (hotelOnly.hotelName !== "Deluxe Islamabad Valley") throw new Error(`Hotel only used the hotel "${hotelOnly.hotelName}", not the Islamabad row.`);
+    // BR-50: staff see one total for each choice, the same as pricing each one alone.
+    for (const reply of [withHotel, noHotel, hotelOnly]) {
+      if (reply.totals?.with?.total !== withHotel.total || reply.totals?.none?.total !== noHotel.total || reply.totals?.only?.total !== hotelOnly.total) throw new Error(`The totals for each choice were ${JSON.stringify(reply.totals)}.`);
+    }
+
+    // 2. An air quote from Lahore with a lap infant. No hotel keeps the tickets, welcome pack, entry,
+    // and infant extra and has no sticker (BR-41). Hotel only has none of them (BR-39).
+    const air = { mode: "air", startCity: "Lahore", days: 4, lapInfants: 1 };
+    const airWith = await office({ ...air, hotelChoice: "with" });
+    const airNone = await office({ ...air, hotelChoice: "none" });
+    const airOnlyReply = await office({ ...air, hotelChoice: "only", nights: 3 });
+    for (const label of ["Air tickets", "Welcome pack", "Entry", "Infant extra", "Sticker"]) {
+      if (!amount(airWith, label)) throw new Error(`The With hotel air quote has no ${label} line.`);
+      if (label !== "Sticker" && amount(airNone, label) !== amount(airWith, label)) throw new Error(`The No hotel air quote changed the ${label} line.`);
+    }
+    if (labels(airNone).includes("Sticker") || labels(airNone).includes("Hotel")) throw new Error(`The No hotel air quote has ${labels(airNone).join(", ")}.`);
+    if (JSON.stringify(labels(airOnlyReply)) !== JSON.stringify(["Hotel"])) throw new Error(`The Hotel only air quote has ${labels(airOnlyReply).join(", ")}.`);
+    // Hotel only is the Islamabad road row even when the request says air: 3 nights × 10,000.
+    if (airOnlyReply.subtotal !== 30_000) throw new Error(`The Hotel only air quote is ${airOnlyReply.subtotal}, not 30,000.`);
+
+    // 3. Lahore road, 6 days: the long-route extra is on With hotel and No hotel, not on Hotel only
+    // (BR-42). The arrival breakfast is on With hotel only (BR-38).
+    const longRoute = { startCity: "Lahore", days: 6 };
+    const extra = `${lahore.name} road extra`;
+    const longWith = await office({ ...longRoute, hotelChoice: "with" });
+    const longNone = await office({ ...longRoute, hotelChoice: "none" });
+    const longOnly = await office({ ...longRoute, hotelChoice: "only", nights: 5 });
+    const extraWant = lahore.longRoutePerVehicleDay * (6 - lahore.longRouteAfterDays);
+    if (amount(longWith, extra) !== extraWant || amount(longNone, extra) !== extraWant || labels(longOnly).includes(extra)) throw new Error("The long-route extra is not on With hotel and No hotel only.");
+    if (!labels(longWith).includes("Arrival breakfast") || labels(longNone).includes("Arrival breakfast") || labels(longOnly).includes("Arrival breakfast")) throw new Error("The arrival breakfast is not on With hotel only.");
+
+    // 4. Hotel only drops the day edits and the paid extras. Its rooms come from the party: 2 adults
+    // use 1 room, and 5 use 2, one at 3-share.
+    const onlyEdits = await office({ hotelChoice: "only", nights: 2, dayEdits: [{ day: 1, cleared: true }], paidExtras: [{ name: "Tchoice permit", amount: 2_000 }] });
+    if (onlyEdits.subtotal !== 20_000 || (onlyEdits.days ?? []).length !== 0) throw new Error(`Hotel only with day edits and an extra is ${onlyEdits.subtotal}, not 20,000.`);
+    const onlyFive = await office({ hotelChoice: "only", nights: 2, adults: 5 });
+    if (onlyFive.rooms !== 2 || onlyFive.subtotal !== 2 * (13_000 + 10_000)) throw new Error(`Hotel only for 5 adults is ${onlyFive.rooms} rooms and ${onlyFive.subtotal}.`);
+    // A place with no Islamabad road row uses its Air row. A place with neither is not offered.
+    const airStay = await office({ hotelChoice: "only", nights: 2, place: airOnly });
+    if (airStay.subtotal !== 2 * 10_500 || airStay.hotelName !== "Deluxe Air Airstay") throw new Error(`Hotel only at a place with an Air row only is ${airStay.subtotal} at "${airStay.hotelName}".`);
+    await refused({ hotelChoice: "only", nights: 2, place: lahoreOnly }, "Hotel only at a place with a Lahore row only");
+    const offered = quoteOptions(catalog.hotels, catalog.vehicles, catalog.startCities);
+    if (!offered.hotelOnly.includes(valley) || !offered.hotelOnly.includes(airOnly) || offered.hotelOnly.includes(lahoreOnly)) throw new Error("The Hotel only places are not the ones with an Islamabad road or an Air row.");
+
+    // 5. Refused with 400: a package with neither a hotel nor other services. Hotel only with 0 nights,
+    // and No hotel with no line above 0. A bad choice, and bad nights, too.
+    const zeroNights = await refused({ hotelChoice: "only", nights: 0 }, "Hotel only with 0 nights");
+    if (!zeroNights.includes("at least one night")) throw new Error(`Hotel only with 0 nights said "${zeroNights}".`);
+    for (const nights of ["", "-1", "1.5", "60", "abc"]) await refused({ hotelChoice: "only", nights }, `Hotel only with nights "${nights}"`);
+    await refused({ hotelChoice: "both" }, "The hotel choice both");
+    const cleared = [1, 2].map((day) => ({ day, cleared: true }));
+    const empty = await refused({ hotelChoice: "none", days: 2, place: lahoreOnly, startCity: "Lahore", dayEdits: cleared }, "No hotel with every day cleared and nothing else");
+    if (!empty.includes("No hotel needs")) throw new Error(`No hotel with nothing priced said "${empty}".`);
+    // Any line above 0 counts: the guide alone, or the jeeps alone.
+    const guideOnly = await office({ hotelChoice: "none", days: 2, place: lahoreOnly, startCity: "Lahore", dayEdits: cleared, guide: true });
+    if (guideOnly.subtotal !== rules.guidePerDay * 2) throw new Error(`No hotel with the guide alone is ${guideOnly.subtotal}.`);
+    const jeepsOnly = await office({ hotelChoice: "none", days: 2, dayEdits: cleared });
+    if (jeepsOnly.subtotal !== 6_000) throw new Error(`No hotel with the jeeps alone is ${jeepsOnly.subtotal}.`);
+    // A one-day With hotel trip, with no night, is allowed, as today.
+    const oneDay = await office({ hotelChoice: "with", days: 1 });
+    if ((oneDay.nights ?? []).length !== 0 || amount(oneDay, "Hotel") !== 0) throw new Error("A one-day With hotel trip had a hotel night.");
+
+    // 6. Change per night (BR-46, BR-84): a picked grade uses that grade's row, a typed rate is for
+    // every room, and the other nights stay. 5 adults use 2 rooms, one at 3-share.
+    const perNight = await office({ hotelChoice: "with", adults: 5, nightEdits: [{ night: 2, grade: "Luxury", hotelName: "Tchoice Lux" }, { night: 3, rate: 15_000 }] });
+    const plainNight = 13_000 + 10_000;
+    const luxuryNight = 43_000 + 40_000;
+    if (amount(perNight, "Hotel") !== plainNight * 2 + luxuryNight + 15_000 * 2) throw new Error(`Change per night priced the hotel at ${amount(perNight, "Hotel")}.`);
+    if (perNight.nights?.[1]?.rate !== Math.round(luxuryNight / 2) || perNight.nights?.[2]?.rate !== 15_000 || perNight.nights?.[0]?.rate !== Math.round(plainNight / 2)) throw new Error(`Change per night gave the nights ${JSON.stringify(perNight.nights)}.`);
+    const hotelWorking = perNight.lines?.find((row) => row.label === "Hotel")?.working ?? "";
+    if (!hotelWorking.includes("on night 2, Luxury") || !hotelWorking.includes("2 rooms × 15,000 on night 3")) throw new Error(`The Change per night working is "${hotelWorking}".`);
+    await refused({ nightEdits: [{ night: 2, grade: "Premier" }] }, "A night at Premier");
+    await refused({ nightEdits: [{ night: 2 }] }, "A night with no grade and no rate");
+    await refused({ nightEdits: [{ night: 2, rate: 5_000 }, { night: 2, grade: "Luxury" }] }, "A night changed twice");
+    await refused({ nightEdits: [{ night: 2, rate: "-5" }] }, "A negative night rate");
+    // A grade with no rate row for that night is refused.
+    const noLuxury = buildQuote({ ...input37h(valley), nightEdits: [{ night: 1, grade: "Luxury" }] }, { ...catalog, hotels: catalog.hotels.filter((row) => !(row.place === valley && row.grade === "Luxury")) });
+    if (noLuxury.ok || !noLuxury.error.includes("No Luxury hotel rate")) throw new Error("A night picked at a grade with no rate row was priced.");
+    // The night changes are With hotel only, so No hotel and Hotel only ignore them.
+    const onlyWithEdits = await office({ hotelChoice: "only", nights: 4, nightEdits: [{ night: 2, rate: 99_000 }] });
+    if (onlyWithEdits.subtotal !== hotel) throw new Error("Hotel only used a night change.");
+
+    // 7. A guest gets one total for each choice, with no lines, no profit, and no totals, and the same
+    // total staff see at the saved margin. A guest's night changes are ignored.
+    const guestBase = { ...base, seasonPercent: undefined };
+    for (const [choice, extraFields] of [["with", {}], ["none", {}], ["only", { nights: 4 }]] as const) {
+      const staff = await send({ ...guestBase, hotelChoice: choice, ...extraFields }, managerCookie);
+      const guest = await send({ ...guestBase, hotelChoice: choice, ...extraFields, nightEdits: [{ night: 1, rate: 99_000 }] }, "");
+      const keys = Object.keys(guest.body).sort().join(",");
+      if (guest.status !== 200 || guest.body.total !== staff.body.total || keys !== "hotelName,ok,total,vehicleCount") throw new Error(`The guest ${choice} quote was ${guest.status} with ${keys} and ${guest.body.total}, not ${staff.body.total}.`);
+    }
+    const guestZero = await send({ ...guestBase, hotelChoice: "only", nights: 0 }, "");
+    if (guestZero.status !== 400) throw new Error(`A guest Hotel only quote with 0 nights returned ${guestZero.status}.`);
+
+    // 8. The Skardu test is still 140,400 with With hotel, sent or left out.
+    for (const extraFields of [{}, { hotelChoice: "with" }]) {
+      const skardu = await send({ ...SKARDU_QUOTE, ...extraFields }, managerCookie);
+      if (skardu.body.subtotal !== 117_000 || skardu.body.total !== 140_400) throw new Error(`The Skardu quote with ${JSON.stringify(extraFields)} is ${skardu.body.total}.`);
+    }
+
+    // 9. Saving keeps the choice. Hotel only keeps its days as the nights plus one and no trip. No
+    // hotel keeps no meals or rooms. A picked or typed night is marked. An Editor is refused.
+    const { guide: unusedGuide, meals: unusedMeals, ...formBase } = base;
+    if (unusedGuide || unusedMeals) throw new Error("The T-37h base quote has services on.");
+    const form = (values: Record<string, string | number>) => formOf({ kind: "quote", ...formBase, ...values });
+    const withNights = form({ hotelChoice: "with", adults: 3 });
+    for (const [night, grade, rate, name] of [["2", "Executive", "", "Tchoice Exec"], ["3", "", "12345", "Tchoice Typed"]]) {
+      withNights.append("nightNumber", night);
+      withNights.append("nightGrade", grade);
+      withNights.append("nightRate", rate);
+      withNights.append("nightHotel", name);
+    }
+    const editorSave = await officePost("/api/office/rates", form({ hotelChoice: "none" }), editorCookie);
+    if (editorSave.status !== 403) throw new Error(`An Editor's No hotel save returned ${editorSave.status}.`);
+    const saves = [
+      await officePost("/api/office/rates", withNights, managerCookie),
+      await officePost("/api/office/rates", form({ hotelChoice: "none", meals: "on", lunch: "on", roomCount: 2, guide: "on" }), managerCookie),
+      await officePost("/api/office/rates", form({ hotelChoice: "only", nights: 3, meals: "on", guide: "on", vehicleCount: 2, extraName: "Tchoice permit", extraAmount: 500 }), managerCookie),
+    ];
+    const ids = saves.map((saved) => Number(saved.body.href?.split("/").at(-1)));
+    if (saves.some((saved) => saved.status !== 200) || ids.some((id) => !id)) throw new Error(`The T-37h saves returned ${saves.map((saved) => `${saved.status} ${saved.body.error ?? ""}`).join(", ")}.`);
+    for (const [values, what] of [[{ hotelChoice: "only", nights: 0 }, "Hotel only with 0 nights"], [{ hotelChoice: "only", nights: "" }, "Hotel only with no nights"], [{ hotelChoice: "both" }, "The choice both"]] as const) {
+      const bad = await officePost("/api/office/rates", form(values), managerCookie);
+      if (bad.status !== 400) throw new Error(`Saving ${what} returned ${bad.status}.`);
+    }
+    const badNight = form({});
+    for (const [field, value] of [["nightNumber", "2"], ["nightGrade", "Premier"], ["nightRate", ""], ["nightHotel", ""]]) badNight.append(field, value);
+    if ((await officePost("/api/office/rates", badNight, managerCookie)).status !== 400) throw new Error("Saving a night at Premier was not refused.");
+    const [savedWith, savedNone, savedOnly] = await Promise.all(ids.map(async (id) => (await db.select().from(quotes).where(eq(quotes.id, id)))[0]));
+    if (savedWith.hotelChoice !== "with" || savedNone.hotelChoice !== "none" || savedOnly.hotelChoice !== "only") throw new Error("A saved quote did not keep its hotel choice.");
+    const withRows = await db.select().from(quoteNights).where(eq(quoteNights.quoteId, savedWith.id)).orderBy(quoteNights.night);
+    if (withRows.map((row) => row.typed).join(",") !== "false,true,true,false") throw new Error(`The saved nights are marked ${withRows.map((row) => row.typed).join(",")}.`);
+    if (withRows[1].hotelName !== "Tchoice Exec" || withRows[2].rate !== 12_345 || withRows[2].hotelName !== "Tchoice Typed") throw new Error("The changed nights were not saved with their rates and hotels.");
+    if (savedNone.meals || savedNone.lunch || savedNone.roomCount !== null || !savedNone.guide) throw new Error("A saved No hotel quote kept meals or rooms, or lost the guide.");
+    if ((await db.select().from(quoteNights).where(eq(quoteNights.quoteId, savedNone.id))).length !== 0) throw new Error("A saved No hotel quote has nights.");
+    if (savedOnly.days !== 4 || savedOnly.startCity !== "" || savedOnly.vehicle !== "" || savedOnly.guide || savedOnly.vehicleCount !== null || !savedOnly.meals) throw new Error(`A saved Hotel only quote kept days ${savedOnly.days}, start city "${savedOnly.startCity}", vehicle "${savedOnly.vehicle}".`);
+    if ((await db.select().from(quoteDays).where(eq(quoteDays.quoteId, savedOnly.id))).length !== 0 || (await db.select().from(quoteExtras).where(eq(quoteExtras.quoteId, savedOnly.id))).length !== 0) throw new Error("A saved Hotel only quote has days or extras.");
+    if ((await db.select().from(quoteNights).where(eq(quoteNights.quoteId, savedOnly.id))).length !== 3) throw new Error("A saved Hotel only quote does not have 3 nights.");
+    const [activityRow] = await db.select().from(activity).where(and(eq(activity.kind, "quote"), eq(activity.recordId, String(savedOnly.id))));
+    if (!activityRow?.text.includes("Hotel only")) throw new Error(`The Hotel only save activity says "${activityRow?.text ?? ""}".`);
+
+    // 10. Only a With hotel quote builds a package. The other two say why, and their package save is
+    // refused. The saved quote page shows the choice.
+    const document = await fetch(`${siteBase()}/api/office/quotes/${savedWith.id}/package`, { headers: { cookie: managerCookie } });
+    const documentText = await document.text();
+    if (document.status !== 200) throw new Error(`The With hotel package returned ${document.status}: ${documentText.replace(/<[^>]+>/g, " ").trim().slice(0, 200)}`);
+    // The picked night keeps its saved rate on the quote's own grade, as a typed night does (BR-112).
+    const packageInput = { ...input37h(valley), adults: 3, nightEdits: withRows.filter((row) => row.typed).map((row) => ({ night: row.night, rate: row.rate })) };
+    const packageQuote = buildQuote(packageInput, await loadCatalog());
+    const shownPrice = packageQuote.ok ? packagePrice(packageQuote.total, 3).total.toLocaleString("en-US") : "";
+    if (!packageQuote.ok || !documentText.includes(`>${shownPrice}</div>`)) throw new Error(`The With hotel package does not show ${shownPrice}.`);
+    for (const row of [savedNone, savedOnly]) {
+      const refusedDocument = await fetch(`${siteBase()}/api/office/quotes/${row.id}/package`, { headers: { cookie: managerCookie } });
+      const text = await refusedDocument.text();
+      if (refusedDocument.status !== 400 || !text.includes("Packages are for quotes with a hotel and transport.")) throw new Error(`The ${row.hotelChoice} package returned ${refusedDocument.status}.`);
+      const save = await officePost(`/api/office/quotes/${row.id}/package`, formOf({ title: "Tchoice" }), managerCookie);
+      if (save.status !== 400) throw new Error(`Saving the ${row.hotelChoice} package returned ${save.status}.`);
+      const desk = (await officeGet(`/api/office/quotes/${row.id}`, managerCookie)).body as { quote?: { hotelChoice?: string } };
+      if (desk.quote?.hotelChoice !== row.hotelChoice) throw new Error(`The saved ${row.hotelChoice} quote read back as ${desk.quote?.hotelChoice}.`);
+      const page = await (await fetch(`${siteBase()}/office/rates/quotes/${row.id}?tab=package`, { headers: { cookie: managerCookie } })).text();
+      if (!page.includes("Packages are for quotes with a hotel and transport.")) throw new Error(`The ${row.hotelChoice} Package tab does not say why there is no package.`);
+    }
+    if ((await db.select().from(quotePackages).where(inArray(quotePackages.quoteId, [savedNone.id, savedOnly.id]))).length !== 0) throw new Error("A package was saved for a quote with no hotel.");
+    const summary = await (await fetch(`${siteBase()}/office/rates/quotes/${savedOnly.id}`, { headers: { cookie: managerCookie } })).text();
+    if (!summary.includes("Hotel only") || !summary.includes("<dt>Nights</dt><dd>3</dd>") || summary.includes("<dt>Start city</dt>")) throw new Error("The saved Hotel only quote page does not show its choice and nights.");
+  } finally {
+    const made = await db.select({ id: quotes.id }).from(quotes).where(gt(quotes.id, before?.id ?? 0));
+    for (const { id } of made) {
+      await db.delete(quotePackages).where(eq(quotePackages.quoteId, id));
+      await db.delete(quoteNights).where(eq(quoteNights.quoteId, id));
+      await db.delete(quoteDays).where(eq(quoteDays.quoteId, id));
+      await db.delete(quoteExtras).where(eq(quoteExtras.quoteId, id));
+      await db.delete(quotes).where(eq(quotes.id, id));
+    }
+    await db.delete(jeepLines).where(eq(jeepLines.label, jeepLabel));
+    await db.delete(dayPlans).where(eq(dayPlans.place, valley));
+    await db.delete(vehicleRates).where(inArray(vehicleRates.place, [valley, airOnly, lahoreOnly]));
+    await db.delete(hotelRates).where(inArray(hotelRates.place, [valley, airOnly, lahoreOnly]));
+  }
+}
+
+// A plain With hotel road quote at a place, for the buildQuote checks.
+function input37h(place: string): QuoteInput {
+  return { place, startCity: "Islamabad", mode: "road", days: 5, adults: 2, children: 0, lapInfants: 0, seatInfants: 0, grade: "Deluxe", vehicle: "Prado", guide: false, meals: false, seasonPercent: 20 };
 }
 
 // T-62 (BR-117 to BR-119): each person sets, changes, and clears only their own name, and the office

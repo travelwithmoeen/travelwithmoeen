@@ -48,11 +48,15 @@ import {
 } from "@/data/calculator-options";
 import type { Tour } from "@/data/tours";
 import { apiPath } from "@/lib/http/api-path";
+import { HOTEL_CHOICE_LABELS, HOTEL_CHOICES, type HotelChoice } from "@/lib/quote";
 import { TourCard } from "@/components/TourCard";
 import { cn } from "@/lib/utils";
 
 type TransportMode = "By Road" | "By Air";
 type RoomType = "twin" | "triple";
+
+// The longest trip the builder offers, in days. Hotel only offers 1 night up to one less.
+const MAX_TRIP_DAYS = 15;
 
 function roadBreakfast(addOns: string[], nextDays: number, mode: TransportMode) {
   if (mode !== "By Road") return addOns;
@@ -64,6 +68,12 @@ function roadBreakfast(addOns: string[], nextDays: number, mode: TransportMode) 
 
 export function PackageCalculator({ tours }: { tours: Tour[] }) {
   const sectionRef = useRef<HTMLElement>(null);
+  // T-37h (BR-50, design section 5): With hotel, No hotel, or Hotel only. Hotel only asks for the
+  // nights, and has no start city, travel mode, vehicle, or guide.
+  const [hotelChoice, setHotelChoice] = useState<HotelChoice>("with");
+  const [nights, setNights] = useState<number>(1);
+  const withHotel = hotelChoice !== "none";
+  const transport = hotelChoice !== "only";
   const [transportMode, setTransportMode] = useState<TransportMode>("By Road");
   const [departure, setDeparture] = useState<string>("Islamabad");
   const [selectedDestination, setSelectedDestination] = useState<string>("");
@@ -80,8 +90,9 @@ export function PackageCalculator({ tours }: { tours: Tour[] }) {
   const [selectedAddOns, setSelectedAddOns] = useState<string[]>(["arrival_breakfast"]);
   const [showMatchingTours, setShowMatchingTours] = useState(false);
 
+  // Hotel only has no travel mode. Every air place is also a road place.
   const destinations =
-    transportMode === "By Air" ? airDestinations : roadDestinations;
+    !transport ? roadDestinations : transportMode === "By Air" ? airDestinations : roadDestinations;
   const departures =
     transportMode === "By Air" ? airDepartures : roadDepartures.filter((city) => city !== "Karachi");
   const guestGrades = hotelCategories.filter((category) => category !== "Premier");
@@ -119,7 +130,8 @@ export function PackageCalculator({ tours }: { tours: Tour[] }) {
   const handleDestinationChange = (dest: string) => {
     setSelectedDestination(dest);
     const minDays = getMinimumDays(dest, transportMode);
-    if (days < minDays) {
+    // The minimum trip length is for With hotel and No hotel only.
+    if (transport && days < minDays) {
       setDays(minDays);
       setSelectedAddOns((prev) => roadBreakfast(prev, minDays, transportMode));
     }
@@ -162,14 +174,33 @@ export function PackageCalculator({ tours }: { tours: Tour[] }) {
     }
   };
 
+  // The days and the nights follow each other, so 5 days is 4 nights on Hotel only. Back from Hotel
+  // only, the days keep the minimum for the place.
+  const handleHotelChoice = (choice: HotelChoice) => {
+    if (choice === hotelChoice) return;
+    if (choice === "only") {
+      setNights(Math.min(Math.max(days - 1, 1), MAX_TRIP_DAYS - 1));
+    } else if (hotelChoice === "only") {
+      const nextDays = Math.min(Math.max(nights + 1, selectedDestination ? getMinimumDays(selectedDestination, transportMode) : 2), MAX_TRIP_DAYS);
+      setDays(nextDays);
+      setSelectedAddOns((prev) => roadBreakfast(prev, nextDays, transportMode));
+    }
+    // A place offered by road only stays chosen; an air trip needs an air place.
+    if (choice !== "only" && transportMode === "By Air" && selectedDestination && !airDestinations.includes(selectedDestination as (typeof airDestinations)[number])) {
+      setSelectedDestination("");
+    }
+    setHotelChoice(choice);
+  };
+
   const changeDays = (nextDays: number) => {
     setDays(nextDays);
     setSelectedAddOns((prev) => roadBreakfast(prev, nextDays, transportMode));
   };
 
-  // Add-ons that users can toggle (shown in UI) - only Guide and Meals
+  // Add-ons that users can toggle (shown in UI) - only Guide and Meals. Hotel only has no guide, and
+  // No hotel has no meals.
   const toggleableAddOns = optionalAddOns.filter(
-    (addon) => addon.id === "guide" || addon.id === "meal",
+    (addon) => (addon.id === "guide" && transport) || (addon.id === "meal" && withHotel),
   );
 
   const [quote, setQuote] = useState<{
@@ -193,6 +224,8 @@ export function PackageCalculator({ tours }: { tours: Tour[] }) {
         headers: { "content-type": "application/json" },
         credentials: "include",
         body: JSON.stringify({
+          hotelChoice,
+          nights,
           place: selectedDestination,
           startCity: departure,
           mode: transportMode === "By Air" ? "air" : "road",
@@ -207,8 +240,8 @@ export function PackageCalculator({ tours }: { tours: Tour[] }) {
           roomCount: totalSeatsNeeded > 0
             ? Math.ceil(totalSeatsNeeded / (roomType === "twin" ? 2 : 3))
             : undefined,
-          guide: selectedAddOns.includes("guide") || guideRequired,
-          meals: selectedAddOns.includes("meal") || selectedAddOns.includes("meals"),
+          guide: transport && (selectedAddOns.includes("guide") || guideRequired),
+          meals: withHotel && (selectedAddOns.includes("meal") || selectedAddOns.includes("meals")),
         }),
       })
         .then((response) => response.json())
@@ -224,6 +257,10 @@ export function PackageCalculator({ tours }: { tours: Tour[] }) {
       clearTimeout(timer);
     };
   }, [
+    hotelChoice,
+    nights,
+    transport,
+    withHotel,
     transportMode,
     selectedDestination,
     hotelCategory,
@@ -260,6 +297,22 @@ export function PackageCalculator({ tours }: { tours: Tour[] }) {
     );
   };
 
+  // The step numbers count only the fields the chosen hotel choice shows.
+  const steps = [
+    ...(transport ? ["mode", "departure"] : []),
+    "destination",
+    ...(withHotel ? ["grade"] : []),
+    "adults",
+    "children",
+    "lap",
+    "seat",
+    "duration",
+    ...(transport ? ["vehicle"] : []),
+    ...(withHotel ? ["room"] : []),
+    "addons",
+  ];
+  const step = (key: string) => steps.indexOf(key) + 1;
+
   const formatPrice = (price: number) =>
     new Intl.NumberFormat("en-PK").format(price);
 
@@ -267,21 +320,25 @@ export function PackageCalculator({ tours }: { tours: Tour[] }) {
   const hotelName = quote?.ok ? quote.hotelName : null;
 
   const handleWhatsAppClick = () => {
-    const addOnNames = selectedAddOns
+    const vehiclesNeededCount = quote?.vehicleCount || 1;
+    // Only the details of the chosen hotel choice.
+    const tripLines = [
+      `*Package:* ${HOTEL_CHOICE_LABELS[hotelChoice]}`,
+      ...(transport ? [`*Transport Mode:* ${transportMode}`, `*Departure City:* ${departure}`] : []),
+      `*Destination:* ${selectedDestination || "Not selected"}`,
+      transport ? `*Duration:* ${days} Days` : `*Nights:* ${nights}`,
+      ...(withHotel ? [`*Hotel Category:* ${hotelCategory}`] : []),
+      ...(transport ? [`*Vehicle Type:* ${vehicleType}${vehiclesNeededCount > 1 ? ` (×${vehiclesNeededCount} vehicles)` : ""}`] : []),
+      ...(withHotel ? [`*Room Type:* ${roomType === "twin" ? "Twin (2 Pax)" : "Triple (3 Pax)"}`] : []),
+    ];
+    const addOnText = selectedAddOns
+      .filter((id) => (id === "guide" ? transport : id === "meal" || id === "meals" ? withHotel : id === "arrival_breakfast" ? hotelChoice === "with" : transport))
       .map((id) => optionalAddOns.find((a) => a.id === id)?.name)
       .filter(Boolean)
       .join(", ");
-
-    const vehiclesNeededCount = quote?.vehicleCount || 1;
     const message = `Hi, I'm interested in booking a tour with the following details:
 
-*Transport Mode:* ${transportMode}
-*Departure City:* ${departure}
-*Destination:* ${selectedDestination || "Not selected"}
-*Duration:* ${days} Days
-*Hotel Category:* ${hotelCategory}
-*Vehicle Type:* ${vehicleType}${vehiclesNeededCount > 1 ? ` (×${vehiclesNeededCount} vehicles)` : ''}
-*Room Type:* ${roomType === "twin" ? "Twin (2 Pax)" : "Triple (3 Pax)"}
+${tripLines.join("\n")}
 
 *Travelers:*
 - Adults (12+): ${adults}
@@ -290,7 +347,7 @@ export function PackageCalculator({ tours }: { tours: Tour[] }) {
 - Infant (Own Seat): ${infantOwnSeat}
 - Total Travelers: ${totalTravelers}
 
-*Add-ons:* ${addOnNames || "None"}
+*Add-ons:* ${addOnText || "None"}
 
 ${
   quote?.ok && quote.total !== undefined
@@ -351,11 +408,39 @@ Please confirm availability and provide more details.`;
                     </h3>
                   </div>
 
+                  {/* T-37h: the hotel choice comes first, because it decides which fields show. */}
+                  <div className="mb-6">
+                    <label id="pc-hotel-choice" className="mb-3 block text-xs font-semibold uppercase tracking-wide text-navy">
+                      <Hotel className="mr-1 inline h-3.5 w-3.5" /> Package
+                    </label>
+                    <div className="flex flex-wrap gap-2" role="group" aria-labelledby="pc-hotel-choice">
+                      {HOTEL_CHOICES.map((choice) => (
+                        <Button
+                          key={choice}
+                          variant={hotelChoice === choice ? "navy" : "outline"}
+                          className="min-w-28 flex-1"
+                          aria-pressed={hotelChoice === choice}
+                          onClick={() => handleHotelChoice(choice)}
+                        >
+                          {HOTEL_CHOICE_LABELS[choice]}
+                        </Button>
+                      ))}
+                    </div>
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      {hotelChoice === "with"
+                        ? "Hotel, transport, and services."
+                        : hotelChoice === "none"
+                          ? "Transport and services, with no hotel or meals."
+                          : "Hotel nights only, with no transport."}
+                    </p>
+                  </div>
+
                   <div className="grid gap-6 md:grid-cols-2">
                     {/* 1. Transport Mode */}
+                    {transport && (
                     <div>
                       <label className="mb-3 block text-xs font-semibold uppercase tracking-wide text-navy">
-                        1. Transport Mode
+                        {step("mode")}. Transport Mode
                       </label>
                       <div className="flex gap-2">
                         {(["By Road", "By Air"] as TransportMode[]).map(
@@ -379,11 +464,13 @@ Please confirm availability and provide more details.`;
                         )}
                       </div>
                     </div>
+                    )}
 
                     {/* 2. Departure City */}
+                    {transport && (
                     <div>
                       <label className="mb-3 block text-xs font-semibold uppercase tracking-wide text-navy">
-                        <Navigation className="mr-1 inline h-3.5 w-3.5" /> 2.
+                        <Navigation className="mr-1 inline h-3.5 w-3.5" /> {step("departure")}.
                         Departure City
                       </label>
                       <div className="flex gap-2">
@@ -399,11 +486,12 @@ Please confirm availability and provide more details.`;
                           ))}
                       </div>
                     </div>
+                    )}
 
                     {/* 3. Destination */}
                     <div>
                       <label className="mb-3 block text-xs font-semibold uppercase tracking-wide text-navy">
-                        3. Destination
+                        {step("destination")}. Destination
                       </label>
                       <Select
                         value={selectedDestination}
@@ -423,9 +511,10 @@ Please confirm availability and provide more details.`;
                     </div>
 
                     {/* 4. Hotel Category */}
+                    {withHotel && (
                     <div>
                       <label className="mb-3 block text-xs font-semibold uppercase tracking-wide text-navy">
-                        <Hotel className="mr-1 inline h-3.5 w-3.5" /> 4. Hotel
+                        <Hotel className="mr-1 inline h-3.5 w-3.5" /> {step("grade")}. Hotel
                         Category
                       </label>
                       <Select
@@ -446,6 +535,7 @@ Please confirm availability and provide more details.`;
                         </SelectContent>
                       </Select>
                     </div>
+                    )}
 
                     {/* 5. Travelers - Same breakdown for both By Air and By Road */}
                     {/* <div>
@@ -464,7 +554,7 @@ Please confirm availability and provide more details.`;
                     {/* 5. Adults */}
                     <div>
                       <label className="mb-3 block text-xs font-semibold uppercase tracking-wide text-navy">
-                        <Users className="mr-1 inline h-3.5 w-3.5" /> 5. Adults
+                        <Users className="mr-1 inline h-3.5 w-3.5" /> {step("adults")}. Adults
                         (12+) ({adults})
                       </label>
                       <div className="flex items-center gap-4 pt-2">
@@ -485,7 +575,7 @@ Please confirm availability and provide more details.`;
                     {/* 6. Children */}
                     <div>
                       <label className="mb-3 block text-xs font-semibold uppercase tracking-wide text-navy">
-                        6. Children (2-11 yrs) ({children})
+                        {step("children")}. Children (2-11 yrs) ({children})
                       </label>
                       <div className="flex items-center gap-4 pt-2">
                         <Slider
@@ -512,7 +602,7 @@ Please confirm availability and provide more details.`;
                     {/* 7. Infant (Lap) */}
                     <div>
                       <label className="mb-3 block text-xs font-semibold uppercase tracking-wide text-navy">
-                        7. Infant (Lap) ({infantLap})
+                        {step("lap")}. Infant (Lap) ({infantLap})
                       </label>
                       <div className="flex items-center gap-4 pt-2">
                         <Slider
@@ -539,7 +629,7 @@ Please confirm availability and provide more details.`;
                     {/* 8. Infant (Own Seat) */}
                     <div>
                       <label className="mb-3 block text-xs font-semibold uppercase tracking-wide text-navy">
-                        8. Infant (Own Seat) ({infantOwnSeat})
+                        {step("seat")}. Infant (Own Seat) ({infantOwnSeat})
                       </label>
                       <div className="flex items-center gap-4 pt-2">
                         <Slider
@@ -630,10 +720,11 @@ Please confirm availability and provide more details.`;
                       )}
                     </div> */}
 
-                    {/* Days */}
+                    {/* Days, or the nights on Hotel only */}
+                    {transport ? (
                     <div>
                       <label className="mb-3 block text-xs font-semibold uppercase tracking-wide text-navy">
-                        <Calendar className="mr-1 inline h-3.5 w-3.5" /> 9.
+                        <Calendar className="mr-1 inline h-3.5 w-3.5" /> {step("duration")}.
                         Duration ({days} Days)
                         {selectedDestination && (
                           <span className="ml-2 text-[10px] font-normal text-muted-foreground">
@@ -648,7 +739,7 @@ Please confirm availability and provide more details.`;
                             changeDays(Math.max(val, minimumDays))
                           }
                           min={minimumDays}
-                          max={15}
+                          max={MAX_TRIP_DAYS}
                           step={1}
                           className="flex-1"
                         />
@@ -657,11 +748,33 @@ Please confirm availability and provide more details.`;
                         </span>
                       </div>
                     </div>
+                    ) : (
+                    <div>
+                      <label id="pc-nights" className="mb-3 block text-xs font-semibold uppercase tracking-wide text-navy">
+                        <Calendar className="mr-1 inline h-3.5 w-3.5" /> {step("duration")}. Nights ({nights})
+                      </label>
+                      <div className="flex items-center gap-4 pt-2">
+                        <Slider
+                          value={[nights]}
+                          onValueChange={([val]) => setNights(Math.min(Math.max(val, 1), MAX_TRIP_DAYS - 1))}
+                          min={1}
+                          max={MAX_TRIP_DAYS - 1}
+                          step={1}
+                          className="flex-1"
+                          aria-labelledby="pc-nights"
+                        />
+                        <span className="w-8 text-center font-semibold text-navy">
+                          {nights}
+                        </span>
+                      </div>
+                    </div>
+                    )}
 
                     {/* Vehicle Type (filtered by seats) */}
+                    {transport && (
                     <div>
                       <label className="mb-3 block text-xs font-semibold uppercase tracking-wide text-navy">
-                        <Car className="mr-1 inline h-3.5 w-3.5" /> 10. Vehicle
+                        <Car className="mr-1 inline h-3.5 w-3.5" /> {step("vehicle")}. Vehicle
                         Type
                         {guideRequired && (
                           <span className="ml-2 text-[10px] font-normal text-primary">
@@ -699,12 +812,14 @@ Please confirm availability and provide more details.`;
                           </p>
                         )}
                     </div>
+                    )}
                   </div>
 
                   {/* Room Type */}
+                  {withHotel && (
                   <div className="mt-6">
                     <label className="mb-3 block text-xs font-semibold uppercase tracking-wide text-navy">
-                      11. Room Type
+                      {step("room")}. Room Type
                     </label>
                     <div className="flex gap-2">
                       {(["twin", "triple"] as RoomType[]).map((type) => (
@@ -719,11 +834,12 @@ Please confirm availability and provide more details.`;
                       ))}
                     </div>
                   </div>
+                  )}
 
                   {/* Add-ons */}
                   <div className="mt-6">
                     <label className="mb-3 block text-xs font-semibold uppercase tracking-wide text-navy">
-                      12. Optional Add-ons
+                      {step("addons")}. Optional Add-ons
                     </label>
                     <div className="flex flex-wrap gap-2">
                       {/* Only show Guide and Meals as toggleable options */}
@@ -755,12 +871,12 @@ Please confirm availability and provide more details.`;
                         );
                       })}
                     </div>
-                    {transportMode === "By Air" && (
+                    {transport && transportMode === "By Air" && (
                       <p className="mt-2 text-xs text-muted-foreground">
                         * Welcome Pack & Entry Tickets included
                       </p>
                     )}
-                    {transportMode === "By Road" && days > 1 && (
+                    {hotelChoice === "with" && transportMode === "By Road" && days > 1 && (
                       <p className="mt-2 text-xs text-muted-foreground">
                         * Arrival breakfast is included for trips longer than one day
                       </p>
