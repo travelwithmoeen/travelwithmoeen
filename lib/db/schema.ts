@@ -265,35 +265,41 @@ export const mealRates = pgTable("meal_rates", {
   lunch: integer("lunch").notNull(),
 });
 
-export const quotes = pgTable("quotes", {
-  id: serial("id").primaryKey(),
-  place: text("place").notNull(),
-  startCity: text("start_city").notNull(),
-  mode: text("mode").notNull(),
-  days: integer("days").notNull(),
-  adults: integer("adults").notNull(),
-  children: integer("children").notNull(),
-  lapInfants: integer("lap_infants").notNull(),
-  seatInfants: integer("seat_infants").notNull(),
-  grade: text("grade").notNull(),
-  vehicle: text("vehicle").notNull(),
-  otherNote: text("other_note").notNull().default(""),
-  // T-61: the seats typed for an Other vehicle. Null for every other vehicle.
-  otherSeats: integer("other_seats"),
-  guide: boolean("guide").notNull(),
-  meals: boolean("meals").notNull(),
-  lunch: boolean("lunch").notNull().default(false),
-  // T-49 (BR-89, BR-92): the counts staff typed, null when the quote used the automatic count, and
-  // whether the air tickets were in. Null on quotes saved before T-49, which had the tickets.
-  roomCount: integer("room_count"),
-  vehicleCount: integer("vehicle_count"),
-  tickets: boolean("tickets"),
-  seasonPercent: integer("season_percent").notNull(),
-  subtotal: integer("subtotal").notNull(),
-  profit: integer("profit").notNull(),
-  total: integer("total").notNull(),
-  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-});
+export const quotes = pgTable(
+  "quotes",
+  {
+    id: serial("id").primaryKey(),
+    place: text("place").notNull(),
+    startCity: text("start_city").notNull(),
+    mode: text("mode").notNull(),
+    days: integer("days").notNull(),
+    adults: integer("adults").notNull(),
+    children: integer("children").notNull(),
+    lapInfants: integer("lap_infants").notNull(),
+    seatInfants: integer("seat_infants").notNull(),
+    grade: text("grade").notNull(),
+    vehicle: text("vehicle").notNull(),
+    otherNote: text("other_note").notNull().default(""),
+    // T-61: the seats typed for an Other vehicle. Null for every other vehicle.
+    otherSeats: integer("other_seats"),
+    guide: boolean("guide").notNull(),
+    meals: boolean("meals").notNull(),
+    lunch: boolean("lunch").notNull().default(false),
+    // T-49 (BR-89, BR-92): the counts staff typed, null when the quote used the automatic count, and
+    // whether the air tickets were in. Null on quotes saved before T-49, which had the tickets.
+    roomCount: integer("room_count"),
+    vehicleCount: integer("vehicle_count"),
+    tickets: boolean("tickets"),
+    seasonPercent: integer("season_percent").notNull(),
+    subtotal: integer("subtotal").notNull(),
+    profit: integer("profit").notNull(),
+    total: integer("total").notNull(),
+    // T-37h (BR-31, BR-50): with, none, or only. Quotes saved before drizzle/0010_hotel_choice.sql are with.
+    hotelChoice: text("hotel_choice").notNull().default("with"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [check("quotes_hotel_choice_check", sql`${table.hotelChoice} in ('with', 'none', 'only')`)],
+);
 
 export const quoteNights = pgTable("quote_nights", {
   id: serial("id").primaryKey(),

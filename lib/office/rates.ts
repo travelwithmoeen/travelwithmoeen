@@ -21,8 +21,8 @@ import type { SessionUser } from "@/lib/auth/session";
 import { forbidden, type ActionResult } from "@/lib/http/result";
 import { recordActivity } from "@/lib/office/activity";
 import { readRecordId } from "@/lib/office/record-id";
-import { AIR_RATE_CITY, buildQuote, findStartCity, HOTEL_GRADES, MAX_COUNT, readMarginPercent, vehicleKey, type DayEdit, type MarginPercent, type NightEdit, type QuoteInput, type TripMode } from "@/lib/quote";
-import { loadCatalog, loadRateDesk, readAmount, readCount } from "@/lib/rates";
+import { AIR_RATE_CITY, buildQuote, findStartCity, HOTEL_CHOICE_LABELS, HOTEL_GRADES, readHotelChoice, MAX_COUNT, readMarginPercent, vehicleKey, type DayEdit, type MarginPercent, type NightEdit, type QuoteInput, type TripMode } from "@/lib/quote";
+import { loadCatalog, loadRateDesk, readAmount, readCount, readHotelOnlyDays, readNightEdit } from "@/lib/rates";
 
 export async function loadRateDeskAs(actor: SessionUser) {
   if (!can(actor, "rates.edit")) return forbidden("You cannot read the rates.");
@@ -422,7 +422,10 @@ export async function saveMarginAs(actor: SessionUser, formData: FormData): Prom
 }
 
 export async function quoteInputFromForm(formData: FormData): Promise<{ ok: true; input: QuoteInput } | { ok: false; error: string }> {
-  const days = readCount(String(formData.get("days") ?? ""), "the days", 60);
+  // T-37h: the hotel choice. Hotel only sends its nights, and its days are the nights plus one.
+  const choice = readHotelChoice(String(formData.get("hotelChoice") ?? ""));
+  if (!choice.ok) return choice;
+  const days = choice.choice === "only" ? readHotelOnlyDays(String(formData.get("nights") ?? "")) : readCount(String(formData.get("days") ?? ""), "the days", 60);
   if (!days.ok) return days;
   const adults = readCount(String(formData.get("adults") ?? ""), "the adults", 60);
   if (!adults.ok) return adults;
@@ -440,15 +443,17 @@ export async function quoteInputFromForm(formData: FormData): Promise<{ ok: true
     if (!margin.ok) return margin;
     seasonPercent = margin.percent;
   }
+  // T-37h (BR-46, BR-84): Change per night sends one nightNumber, nightGrade, nightRate, and
+  // nightHotel for each changed night, in the same order.
   const nightEdits: NightEdit[] = [];
-  const night = String(formData.get("night") ?? "").trim();
-  const nightRate = String(formData.get("nightRate") ?? "").trim();
-  if (night || nightRate) {
-    const nightNumber = readCount(night, "the night", 60);
-    if (!nightNumber.ok) return nightNumber;
-    const rate = readAmount(nightRate);
-    if (!rate.ok) return rate;
-    nightEdits.push({ night: nightNumber.count, rate: rate.amount, hotelName: String(formData.get("nightHotel") ?? "") });
+  const nightNumbers = formData.getAll("nightNumber").map(String);
+  const nightGrades = formData.getAll("nightGrade").map(String);
+  const nightRates = formData.getAll("nightRate").map(String);
+  const nightHotels = formData.getAll("nightHotel").map(String);
+  for (const [index, night] of nightNumbers.entries()) {
+    const read = readNightEdit(night, nightGrades[index] ?? "", nightRates[index] ?? "", nightHotels[index] ?? "", nightEdits);
+    if (!read.ok) return read;
+    nightEdits.push(read.edit);
   }
   const dayEdits: DayEdit[] = [];
   const dayChange = String(formData.get("dayChange") ?? "").trim();
@@ -491,6 +496,7 @@ export async function quoteInputFromForm(formData: FormData): Promise<{ ok: true
   const ticketsValue = formData.get("tickets");
   const tickets = ticketsValue === null ? true : checked(ticketsValue);
   const input: QuoteInput = {
+    hotelChoice: choice.choice,
     place: String(formData.get("place") ?? ""),
     startCity: String(formData.get("startCity") ?? ""),
     mode: String(formData.get("mode") ?? "") === "air" ? "air" : "road",
@@ -537,28 +543,33 @@ export async function saveQuoteAs(actor: SessionUser, formData: FormData): Promi
   const catalog = await loadCatalog();
   const quote = buildQuote(parsed.input, catalog);
   if (!quote.ok) return quote;
+  // T-37h: Hotel only has no trip, so it keeps no start city, travel mode, vehicle, or services of a
+  // trip. Its days are the nights plus one.
+  const only = quote.hotelChoice === "only";
   const savedId = await db.transaction(async (tx) => {
     const [saved] = await tx
       .insert(quotes)
       .values({
+        hotelChoice: quote.hotelChoice,
         place: parsed.input.place,
-        startCity: parsed.input.startCity,
-        mode: parsed.input.mode,
+        startCity: only ? "" : parsed.input.startCity,
+        mode: only ? "road" : parsed.input.mode,
         days: parsed.input.days,
         adults: parsed.input.adults,
         children: parsed.input.children,
         lapInfants: parsed.input.lapInfants,
         seatInfants: parsed.input.seatInfants,
         grade: parsed.input.grade,
-        vehicle: parsed.input.vehicle,
-        otherNote: parsed.input.otherNote ?? "",
-        otherSeats: vehicleKey(parsed.input.vehicle) === "other" ? (parsed.input.otherSeats ?? null) : null,
-        guide: parsed.input.guide,
-        meals: parsed.input.meals,
-        lunch: Boolean(parsed.input.lunch),
-        roomCount: parsed.input.roomCount ?? null,
-        vehicleCount: parsed.input.vehicleCount ?? null,
-        tickets: parsed.input.tickets !== false,
+        vehicle: only ? "" : parsed.input.vehicle,
+        otherNote: only ? "" : (parsed.input.otherNote ?? ""),
+        otherSeats: !only && vehicleKey(parsed.input.vehicle) === "other" ? (parsed.input.otherSeats ?? null) : null,
+        guide: !only && parsed.input.guide,
+        // No hotel has no meals.
+        meals: quote.hotelChoice !== "none" && parsed.input.meals,
+        lunch: quote.hotelChoice !== "none" && Boolean(parsed.input.lunch),
+        roomCount: quote.hotelChoice === "none" ? null : (parsed.input.roomCount ?? null),
+        vehicleCount: only ? null : (parsed.input.vehicleCount ?? null),
+        tickets: !only && parsed.input.tickets !== false,
         seasonPercent: quote.seasonPercent,
         subtotal: quote.subtotal,
         profit: quote.profit,
@@ -567,8 +578,9 @@ export async function saveQuoteAs(actor: SessionUser, formData: FormData): Promi
       .returning({ id: quotes.id });
     if (!saved) return null;
     if (quote.nights.length > 0) {
-      // T-61 (BR-112): a night whose rate staff typed is marked, so the package keeps it for this grade.
-      const typedNights = new Set((parsed.input.nightEdits ?? []).map((edit) => edit.night));
+      // T-61 (BR-112), T-37h: a night whose grade staff picked or whose rate they typed is marked, so
+      // the package keeps it for this grade. Change per night is With hotel only.
+      const typedNights = new Set(quote.hotelChoice === "with" ? (parsed.input.nightEdits ?? []).map((edit) => edit.night) : []);
       await tx.insert(quoteNights).values(quote.nights.map((night) => ({ quoteId: saved.id, ...night, typed: typedNights.has(night.night) })));
     }
     if (quote.days.length > 0) {
@@ -584,11 +596,11 @@ export async function saveQuoteAs(actor: SessionUser, formData: FormData): Promi
         })),
       );
     }
-    const extras = parsed.input.paidExtras ?? [];
+    const extras = only ? [] : (parsed.input.paidExtras ?? []);
     if (extras.length > 0) {
       await tx.insert(quoteExtras).values(extras.map((extra) => ({ quoteId: saved.id, name: extra.name, amount: extra.amount })));
     }
-    await recordActivity(tx, actor, { kind: "quote", recordId: saved.id, text: `Saved quote ${saved.id}, ${parsed.input.place}, total Rs ${quote.total.toLocaleString("en-US")}` });
+    await recordActivity(tx, actor, { kind: "quote", recordId: saved.id, text: `Saved quote ${saved.id}, ${parsed.input.place}, ${HOTEL_CHOICE_LABELS[quote.hotelChoice]}, total Rs ${quote.total.toLocaleString("en-US")}` });
     return saved.id;
   });
   // T-61: the saved quote page, with its Package tab.
