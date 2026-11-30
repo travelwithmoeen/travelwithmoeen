@@ -166,6 +166,16 @@ The test quote is Islamabad, Skardu Valley, 5 days, 2 adults, Gli car, Deluxe, n
 
 The quote has three hotel choices. With hotel is the default and includes a hotel and other services. No hotel keeps the other services and drops the hotel line, nights, rooms, meals, stickers, and the road breakfast. Hotel only asks for the city and the number of nights, and drops the vehicle, day edits, toll, jeeps, guide, extras, breakfast, the Lahore extra, and, on air, the tickets, welcome pack, entry, sticker, and infant extra. Under With hotel, Same hotel all nights is the default: one catalog pick for every night. Change per night is one click and shows the catalog pick on each night. A package with neither a hotel nor other services is refused. Guests get the same three choices and see only the final total. Staff see the lines and one total for each mode. Hotel cost, when a catalog pick has been changed, follows city, then hotel, then room, then occupancy. Grade is a label on the hotel. Until that pick is changed, the untouched quote uses the published twin rate so the Skardu test stays 140,400. Moeen approved these defaults on 13 November 2026, sign-off rows S-3 to S-8. The live office builds the three choices in T-37h. Until the catalog is built in T-39, a hotel night uses the grade rate, which is BR-84.
 
+T-37h details, agreed with Danish on 30 November 2026:
+
+- Same hotel all nights is the starting quote: every night uses the grade's rate rows, with the twin and 3-share rooms and the priced-as places in BR-112. Change per night lists every night with its rate and hotel name. On each night the office picks a grade, which uses that grade's rate row for that night's priced-as place, or types a rate. A picked or typed night is saved with `typed` true. Going back to Same hotel all nights drops the night edits. This list replaces the single night edit on the Quote screen.
+- Hotel only uses the place's Islamabad road rate row for the grade, or its Air row when it has no Islamabad road row. A place with neither is not offered for Hotel only. Every night is at that place, with no priced-as places. Hotel only keeps Dinner per night. Lunch counts the nights plus one as days. No hotel drops Dinner and Lunch.
+- Refused with 400: Hotel only with 0 nights, and No hotel with no line above 0. A one-day With hotel trip, with no night, is allowed, as today.
+- `drizzle/0010_hotel_choice.sql` adds `hotel_choice` text not null default `with` to `quotes`, with `ADD COLUMN IF NOT EXISTS`, and a check that it is `with`, `none`, or `only`. Quotes saved before it are With hotel. A Hotel only quote saves its days as the nights plus one.
+- Only a With hotel quote builds a package, T-61. The Package tab of a No hotel or Hotel only quote says packages are for quotes with a hotel and transport.
+- The office Quote screen shows the lines of the chosen choice, and one total for each of the three choices, BR-50.
+- The guest builder shows the three choices at the top of the form. Hotel only shows a nights box, from 1 to the longest trip in days minus 1, in place of the days, and hides the start city, the travel mode, the vehicle, and the guide. It keeps Dinner. Today's minimum trip length for each place applies to With hotel and No hotel only.
+
 ### Couple price on a tour card
 
 Use the same function with Deluxe, 2 adults, 1 twin room, Islamabad, the tour's days, the tour's road or air choice, no guide, no meals, and the active profit margin. This is what `components/TourCard.tsx` does today. The road vehicle for 2 adults is Gli car. The air vehicle for 2 adults is Prado. If the function returns no price, show `basePrice`.
@@ -557,9 +567,9 @@ The rule is BR-131.
 
 Requirements section 8i. The reference is the Hours and labels tab and the Jeep products tab of the Meadow prototype's Trip plans screen, in `docs/office-design/src/screens.js`. The live office puts each part on the screen it belongs to, not on one Trip plans screen.
 
-### Tables, `drizzle/0010_phase2.sql`
+### Tables, `drizzle/0011_phase2.sql`
 
-One additive migration, after T-58's `0009`. T-70 adds it whole.
+One additive migration, after T-69's `0010`. T-70 adds it whole.
 
 | Table | Columns |
 |---|---|
@@ -599,9 +609,9 @@ Add `day_plan_stops` and `place_air_fares` to `BACKUP_TABLES` before `activity`.
 
 Requirements section 9. The reference is the Month and fuel tab and the Quote files tab of the Meadow prototype's Trip plans screen.
 
-### Tables, `drizzle/0011_phase3.sql`
+### Tables, `drizzle/0012_phase3.sql`
 
-One additive migration, after T-70's `0010`. T-73 adds it whole.
+One additive migration, after T-70's `0011`. T-73 adds it whole.
 
 | Table | Columns |
 |---|---|
