@@ -1,0 +1,405 @@
+# Travel with Moeen — Office Manual
+
+<!-- Keep this manual up to date with each release (requirements BR-154). When a pull request changes an office screen, change the matching section, change its screenshot in public/help/ if the screen looks different, and add a line under What's new. Use short sentences and everyday words. Write button names exactly as on the screen. -->
+
+## What's new
+
+### 1 December 2026
+
+- The office manual is now inside the office, under **Help**.
+- Click **Download PDF** on the Help page to save or print it.
+- A quote now has three hotel choices: **With hotel**, **No hotel** and **Hotel only**. See **Building a quote**.
+- Under **With hotel**, **Change per night** lets you change the hotel of any night. It takes the place of **Change one night**.
+- Only a **With hotel** quote makes a package document.
+- The guest calculator on the website has the same three choices.
+
+## Welcome
+
+The office is the website where the Travel with Moeen team does its daily work. In the office you:
+
+- price a trip,
+- save it as a quote,
+- make the package document for the guest,
+- keep the website up to date.
+
+Everyone uses the same office. When one person saves a change, everyone sees it. The office also records who made each change.
+
+The main job is: **price the trip → save the quote → make the package → download it → send it to the guest.**
+
+How to use this manual:
+
+- Button and screen names are in **bold**. They look the same on your screen.
+- Each section ends with a short note in Urdu.
+- The office is at **new.travelwithmoeen.com/office**. Sign in with your own email and password.
+
+> **اردو نوٹ:** آفس ایک ویب سائٹ ہے جہاں ٹیم ٹرپ کی قیمت نکالتی ہے، کوٹ محفوظ کرتی ہے، مہمان کے لیے پیکج بناتی ہے اور ویب سائٹ اپ ڈیٹ کرتی ہے۔ سب ایک ہی آفس استعمال کرتے ہیں، اس لیے ہر تبدیلی سب کو فوراً نظر آتی ہے۔ بٹنوں کے نام انگریزی میں ہیں، بالکل ویسے جیسے اسکرین پر ہیں۔
+
+## Your costing desk in the office
+
+You already know the costing desk. The office does the same work. It uses the same rates and the same price rules. So the same trip gets the same price.
+
+Only the place of each step is new. The table shows each desk step and where to find it in the office. Read it from top to bottom.
+
+| Step | On the costing desk | In the office | Good to know |
+|---|---|---|---|
+| 1 | Open the desk file | Go to **new.travelwithmoeen.com/office** and sign in | You can use any computer or phone. Everyone sees the same data. |
+| 2 | Change hotel, vehicle, jeep or air rates | Open **Rates and quotes**. Use the tabs **Hotels**, **Vehicles**, **Jeep lines**, **Air extras**, **Start cities**, **Profit margin** and **Pricing rules** | When you save a rate, everyone gets it at once. You do not send a new file. |
+| 3 | Make a costing: place, air or road, start city, days, people, hotel category | Click **New quote**. Choose the **Hotel choice**. Fill in **Route**, **Party** and **Stay and services** | The office counts rooms and vehicles for you. You can change the count. |
+| 4 | Read the price | Look at **This quote** on the right. The price for the guest is the **Guest total** | The math is the same as on the desk. |
+| 5 | Save the costing | Click **Save quote** at the bottom | The quote gets a number. The office keeps it safe, with your name and the time. |
+| 6 | Write down the client's name and mobile | Not in the office yet. Messages from the website come in under **Requests** | We are talking with the team about a client book. |
+| 7 | Make the package document. Tick options such as Autumn or Basho | Open the saved quote. Click the **Package** tab. Tick the options under **Options** | Autumn adds the Autumn text and badge. It does not change the days yet. |
+| 8 | The title and pictures come by themselves | Check the **Title**. Choose up to 3 **Pictures** | The office fills in the title. You can change it. You choose the pictures. |
+| 9 | Show all hotel categories | Tick **All categories** | It shows Deluxe, Executive, Luxury and Ultra Luxury. |
+| 10 | Download Word or PDF | Click **Save package**. Then, under **Preview**, click **Download PDF** or **Download Word** | You get the same two files as on the desk. |
+| 11 | Change the day text, options or document wording | Open **Rates and quotes**. Use **Day plans**, **Package options** and **Fixed sections** | You change it once, for everyone. The office records every change. |
+| 12 | Copy the quote for WhatsApp, or make a quote PDF | Not in the office yet | We are talking with the team about this. |
+| 13 | Add the travel date and hotel closures | Not in the office yet | This is planned for later. |
+| 14 | Use Package set or Package finder | Not in the office yet | We are talking with the team about this. |
+
+### Example: 5 days in Skardu by air, for a couple
+
+1. Click **New quote**. Choose Travel by **Air**, Start city **Islamabad**, Place **Skardu Valley**, Days **5**, Adults **2** and Hotel grade **Deluxe**. Turn on **Air tickets**.
+2. Look at the **Guest total**. Click **Save quote**. Then click **Open the saved quote and its package**.
+3. Click the **Package** tab. Tick **All categories** and **Autumn season**. Choose the pictures. Click **Save package**.
+4. Check the prices. They are the same as on the desk: Rs 270,000, Rs 320,000, Rs 420,000 and Rs 520,000 for the four categories.
+5. Click **Download PDF** or **Download Word**.
+
+### What is still different
+
+We are agreeing these points with the team.
+
+- **Autumn and Winter.** On the desk, Autumn changes several days: Khaplu and Machlu come in place of Deosai. In the office, an option can change only one day for now. Winter is not in the office yet.
+- **Rounding.** The desk rounds the price up to the next Rs 5,000 for each person. The office rounds the total up to the next Rs 10,000. For 2 people, the price is the same. For 3 or more people, it can be a little different.
+- **Hotel names.** The price table shows hotel names for Skardu and Khaplu only. The other places will come later.
+- **Road trips.** Road packages still show the row about airline cancellations.
+
+> **اردو نوٹ:** آپ کاسٹنگ ڈیسک پہلے سے جانتے ہیں۔ آفس میں کام وہی ہے، ریٹس وہی ہیں، اس لیے قیمت بھی وہی آتی ہے۔ صرف جگہ نئی ہے: ریٹس کے لیے Rates and quotes، کاسٹنگ کے لیے New quote، سیو کے لیے Save quote، پیکج کے لیے Package ٹیب، اور فائل کے لیے Download PDF یا Download Word۔ کلائنٹ بک، واٹس ایپ کاپی، ٹریول ڈیٹ اور پیکج فائنڈر ابھی آفس میں نہیں ہیں۔
+
+## Desk and office at a glance
+
+Both use the same rates and the same price rules. So the same trip gets the same price. For example, the Autumn Skardu package for a couple is Rs 270,000 / 320,000 / 420,000 / 520,000 in both. Only the way of working is different.
+
+|  | Costing desk | Office |
+|---|---|---|
+| Where it is | One file on one computer | One website. Everyone signs in. |
+| Rates | Kept on that computer. To share them, you send a new copy of the file. | Shared at once. Everyone sees a change as soon as it is saved. |
+| A saved costing or quote | Kept in that browser. It has no number. | Kept in the office, with a quote number, the name of the person who saved it, and the time. |
+| Options | When you tick an option, the days, title and pictures change. | You tick options on each package. You choose the title and pictures for each package. |
+| Package text | Inside the file | In **Day plans**, **Package options** and **Fixed sections**, under **Rates and quotes** |
+| Who can do what | Anyone who has the file | Each person has a role. The office records every change. |
+| Website | Separate | The office also keeps the website up to date. |
+
+Some desk features are not in the office yet: the client book, copy quote as text, travel date with hotel closures, Package set and Package finder. We are agreeing with the team which ones to add.
+
+> **اردو نوٹ:** ڈیسک اور آفس میں ریٹس اور قیمت کے اصول ایک جیسے ہیں، اس لیے قیمت بھی ایک جیسی آتی ہے۔ فرق صرف کام کے طریقے میں ہے: ڈیسک ایک کمپیوٹر پر ایک فائل ہے، آفس سب کے لیے ایک ویب سائٹ ہے۔
+
+## Signing in and roles
+
+1. Go to **new.travelwithmoeen.com/office/login**.
+2. Type your email and password.
+3. Click **Sign in**.
+
+Your name and role are at the bottom of the menu on the left. **Sign out** is there too.
+
+Forgot your password? Ask the Owner. The Owner removes your login and makes it again.
+
+![The office sign-in page](/help/01-login.png)
+
+*The sign-in page. The pictures in this manual come from a practice copy with test data. Names and prices on your screen will be different.*
+
+Your role decides what you see. The office starts with three roles. The Owner can add more roles under **Roles**.
+
+| Role | What it sees in the menu | What it can do |
+|---|---|---|
+| Owner | Everything | Everything below. Also: logins, roles, backups, deleting a price row, deleting a guest request |
+| Manager | Dashboard, Requests, Rates and quotes | Price trips, save quotes, make packages, change rates and pricing rules, change the status of a request |
+| Editor | Dashboard, Requests, Tours, Places, Blog, Gallery, Reviews, Home slides, Site details | Keep the website up to date, delete a tour, read requests |
+
+The **New** button is at the top right. Use it to start a new quote, tour, gallery photo, review, home slide or office login. You only see the items your role allows.
+
+![The dashboard with the menu on the left](/help/02-dashboard.png)
+
+*The dashboard. It shows new requests, the profit margin, the last backup, and things to check today. The menu is on the left.*
+
+> **اردو نوٹ:** اپنی ای میل اور پاس ورڈ سے سائن اِن کریں۔ آپ کو وہی مینو نظر آتا ہے جو آپ کے رول کے لیے ہے: Manager قیمتیں اور کوٹس، Editor ویب سائٹ، اور Owner سب کچھ۔ پاس ورڈ بھول جائیں تو Owner سے کہیں۔
+
+## The daily work at a glance
+
+The daily work has 6 steps:
+
+1. A guest request comes in under **Requests**.
+2. You build a quote with **New quote**.
+3. You click **Save quote**.
+4. You open the saved quote and make its package on the **Package** tab.
+5. You click **Download PDF** or **Download Word**.
+6. You send the file to the guest.
+
+The set-up under **Rates and quotes** is done once, and every quote and package uses it. The next sections explain each step.
+
+> **اردو نوٹ:** روزانہ کا کام: انکوائری آئی، کوٹ بنایا اور محفوظ کیا، پیکج بنایا، فائل ڈاؤن لوڈ کی، اور مہمان کو بھیج دی۔ ریٹس اور پیکج کی سیٹنگ ایک بار ہوتی ہے۔
+
+## Building a quote
+
+Open **Rates and quotes** and click the **Quote** tab. Or click **New** → **New quote**.
+
+The price is on the right, under **This quote**. It changes each time you change something.
+
+First, under **Hotel**, choose the **Hotel choice**:
+
+- **With hotel**: the hotel and the trip. This is the usual quote.
+- **No hotel**: the trip without the hotel. It has no rooms, no hotel grade and no meals.
+- **Hotel only**: hotel nights only. It has no vehicle, no guide and no air tickets. You choose the **City** and the number of **Nights**.
+
+Then fill in the rest. The office shows only the parts your hotel choice needs.
+
+1. **Route.** Choose **Travel by** (Road or Air), the **Start city**, the **Place** and the number of **Days**. By road you can start from Islamabad or Lahore. By air you can start from Islamabad, Lahore or Karachi. You only see places that have a hotel rate and a vehicle rate for this trip. Hotel only shows **Stay** here instead, with the **City** and **Nights**.
+2. **Party.** Type the number of **Adults**, **Children** (age 2 to 11), **Lap infants** and **Infants with a seat**. The office counts the **Rooms** and **Vehicles** for you, and shows **Auto**. You can type your own number. To go back, click **Back to auto counts**.
+3. **Vehicle.** Choose the vehicle. If you need a mix of vehicles that is not in the list, choose **Other, typed below**.
+4. **Stay and services.** Choose the **Hotel grade**. Then turn on what the trip includes: **Air tickets** (air trips only), **Tour guide**, **Dinner**, **Lunch**. You see the rate next to each one.
+5. **Profit margin.** It starts at the saved margin, 20 percent. You can change it for this quote only, with the box or the slider. Guests on the website always get the saved margin.
+6. **Changes and extras.** Use these only when you need them. They are listed below.
+
+Under **With hotel** you can choose **Nights**:
+
+- **Same hotel all nights**: every night uses the hotel grade you chose. This is the usual quote.
+- **Change per night**: a list of every night. For each night, choose **Rate from**: keep the **Starting rate**, pick another hotel grade, or type a rate. You can also type the hotel name for that night. If you go back to **Same hotel all nights**, the changes are removed.
+
+Changes and extras:
+
+- **That day**: for one day, take away the vehicle, add a jeep, or use a bigger vehicle.
+- **Paid extra**: add a cost, with a name and an amount.
+
+Each line under **This quote** shows how it was worked out. For example: "1 × Gli Car · (8,000 rent + 7,000 fuel) × 5 days + 5,000 toll". Under the lines you see the **Subtotal**, the **Profit** and the **Guest total**. Under the total you also see the price for each hotel choice: **With hotel**, **No hotel** and **Hotel only**. Staff see every line. The guest sees only one total.
+
+A quote is refused when it has nothing to price: **Hotel only** needs at least one night, and **No hotel** needs at least one service, such as a vehicle on one day.
+
+![The quote screen with Hotel, Route and the This quote panel](/help/03-quote-screen.png)
+
+*The quote screen. Hotel and Route are on the left. This quote is on the right, with the price for each hotel choice. Save quote is at the bottom.*
+
+> **اردو نوٹ:** New quote کھولیں۔ پہلے ہوٹل کا انتخاب کریں: With hotel (ہوٹل اور سفر)، No hotel (صرف سفر، ہوٹل اور کھانا نہیں) یا Hotel only (صرف ہوٹل کی راتیں)۔ پھر شہر، جگہ، دن، مسافر، گاڑی اور ہوٹل کی کیٹیگری چنیں۔ کمرے اور گاڑیاں خود گنی جاتی ہیں۔ دائیں طرف قیمت فوراً بدلتی ہے، اور تینوں انتخاب کی قیمت بھی نظر آتی ہے۔ Change per night سے ہر رات کا ہوٹل یا ریٹ بدل سکتے ہیں۔
+
+## Saving a quote
+
+Click **Save quote** at the bottom of the screen. You see **Saving…**. Then a link appears: **Open the saved quote and its package**.
+
+- The saved quote gets a number, for example Quote 3. It has its own page.
+- The saved quote keeps its price. If the rates change later, the saved quote does not change.
+- The page has two tabs. **Quote** shows everything as it was saved, with the subtotal and profit. Only staff see it. **Package** is the document for the guest. The next section explains it.
+- Keep the link or the quote number, so you can find the quote again. A list of quotes with search is planned.
+
+![A saved quote with its number](/help/04-saved-quote.png)
+
+*A saved quote. It shows the quote number, when it was saved, and every choice. The Package tab is next to Quote.*
+
+> **اردو نوٹ:** Save quote دبانے پر کوٹ اپنے نمبر کے ساتھ محفوظ ہو جاتی ہے۔ بعد میں ریٹ بدلیں تو محفوظ کوٹ کی قیمت نہیں بدلتی۔ کوٹ نمبر یا لنک سنبھال کر رکھیں۔
+
+## Making the package document
+
+Open a saved quote. Click the **Package** tab.
+
+Only a **With hotel** quote makes a package. For a **No hotel** or **Hotel only** quote, the Package tab says that packages are for quotes with a hotel and transport.
+
+The package is the document the guest gets. It has a cover, the plan for each day, prices for each hotel category, the services, and the policies. Its prices use today's rates, and the total is rounded up to the next Rs 10,000.
+
+![The Package tab with title, categories and options](/help/05-package-tab.png)
+
+*The Package tab: Title, All categories, Flight ticket note, Options and Save package.*
+
+1. **Title.** The office fills it in from the trip, for example "5 Days Skardu Valley By Air from Islamabad (Couple)". You can type a different title, up to 120 characters.
+2. **All categories.** Tick it to show prices for Deluxe, Executive, Luxury and Ultra Luxury. Leave it empty to show only the quote's own category.
+3. **Flight ticket note.** For air trips. It adds a note with the adult and child air fares.
+4. **Options.** You see the options for this place, for example **Autumn season**, **Basho instead of Deosai** and **Relaxed pace**. Tick the ones the guest wants.
+5. **Pictures.** You can add up to 3. Choose a picture from the website gallery, or click **Choose a photo** to upload one (JPEG, PNG or WebP, up to 5 MB). The first picture is the biggest.
+6. Click **Save package**. The preview and the downloads use what you saved.
+7. Check the **Preview**. Then click **Download PDF** or **Download Word**. **Download PDF** opens the print window. Choose **Save as PDF** there.
+
+What each option does:
+
+- **Autumn season** adds the Autumn text to day 1, the Autumn badge and the Autumn opening text.
+- **Basho instead of Deosai** puts the Basho Valley day in place of the Deosai day.
+- **Relaxed pace** makes about 1 in 3 middle days a free day.
+
+Options change only the package. The total of the saved quote stays the same.
+
+![The package preview with Download PDF and Download Word](/help/06-package-preview.png)
+
+*The Preview. This is what the guest gets. Download PDF and Download Word are at the top.*
+
+> **اردو نوٹ:** محفوظ کوٹ کھول کر Package ٹیب پر جائیں۔ عنوان دیکھیں، کیٹیگریز اور آپشنز چنیں، تصویریں لگائیں، پھر Save package دبائیں۔ Preview دیکھ کر Download PDF یا Download Word سے فائل بنائیں۔ پیکج کی قیمت اگلے 10,000 تک بڑھا دی جاتی ہے۔
+
+## Setting up packages
+
+Every package is made from three tabs under **Rates and quotes**. You set them up once, and then every package uses them. A change shows in the next package you open. It does not change files you already downloaded.
+
+### Day plans
+
+The text for each day, for each place.
+
+- Choose the place. Then choose the part of the trip: **Way out by air**, **Way out by road**, **Middle days**, **Way back by air** or **Way back by road**.
+- Each day has a **title** (up to 120 characters), the **overnight** place (up to 60 characters), and up to 6 paragraphs. Each paragraph has a **label**, such as Morning or Afternoon, and its **text**. A day can also have a **priced as** place.
+- **Priced as** decides which hotel rate is used for that night. Example: the Khaplu day is priced as Khaplu, so that night uses the Khaplu rate and the Khaplu hotel names.
+- Every trip has the way out and the way back. The middle days come in order, as many as fit. If the trip is longer than the middle days, the office adds free days.
+- **Hotel names**: one line for each place and hotel grade, up to 300 characters. It shows in the price table of the package.
+
+![The Day plans tab](/help/07-day-plans.png)
+
+*Day plans for one place: way out by air, way out by road, then the middle days.*
+
+### Package options
+
+The options you tick on the Package tab.
+
+- **Name**, and the **places** where it is offered. If you choose no place, it is offered everywhere.
+- **Day 1 paragraph**: a label and text added to day 1. Autumn uses this.
+- **Swap**: puts one middle day in place of another day. Example: Basho instead of Deosai.
+- **Rest days**: makes about a third of the middle days free days. Relaxed pace uses this.
+- **Badge**, **intro**, and up to 10 **not included** lines for the document.
+
+![The Package options tab](/help/08-package-options.png)
+
+*Package options: where each option is offered and what it does.*
+
+### Fixed sections
+
+The parts at the end of every package, in this order: Check-in and Check-out, Payment Procedure, Cancellation Policy, Important Notes & Code of Conduct, Contact & Book With Us.
+
+Each section is one of three kinds:
+
+- **text**: paragraphs,
+- **rows**: a label and a value on each row,
+- **steps**: a numbered list.
+
+Use the arrows to change the order.
+
+![The Fixed sections tab](/help/09-fixed-sections.png)
+
+*Fixed sections: the parts at the end of every package, in order.*
+
+> **اردو نوٹ:** پیکج تین ٹیبز سے بنتا ہے: Day plans (ہر دن کا پروگرام اور ہوٹلوں کے نام)، Package options (Autumn، Basho، Relaxed جیسے آپشنز) اور Fixed sections (چیک اِن، ادائیگی، کینسلیشن، ہدایات، رابطہ)۔ انہیں ایک بار سیٹ کریں، پھر ہر پیکج میں خود آ جاتے ہیں۔
+
+## Rates and pricing rules
+
+The tabs under **Rates and quotes** hold the numbers for every quote. When you save a change, new quotes use it at once. Saved quotes keep their old price. The office checks every amount when you save, and records who made each change.
+
+| Tab | What it holds | What it changes |
+|---|---|---|
+| Hotels | For each place, start city (or Air) and grade: the twin rate, the 3-share rate and the hotel name | The hotel line. A room with 3 guests uses the 3-share rate. |
+| Vehicles | For each vehicle and place: rent per day, fuel per day, toll and seats. Each row can be on or off. | The vehicle line, and how many vehicles a group needs |
+| Jeep lines | A jeep cost for a place, by road or air, for each group of up to 6 people | A jeep line on quotes for that place |
+| Air extras | Islamabad ticket, welcome pack, entry, infant extra, sticker | The air ticket line and the air extra lines |
+| Start cities | The air extra for Lahore and Karachi. Which cities have road trips. The long-route extra: after how many days, and how much per vehicle per day. | Tickets from that city, and long road trips from Lahore |
+| Profit margin | The saved margin, as a whole percent | Every guest quote, and the first margin on an office quote |
+| Pricing rules | Tour guide per day, arrival breakfast, child and infant air fares, people per room, and Dinner and Lunch rates for each grade | The guide, breakfast, meal and ticket lines, and the number of rooms |
+| Day plans, Package options, Fixed sections | The text of the package | The package document (see Setting up packages) |
+
+Only the Owner can delete a price row. It is better to turn a hotel or vehicle row off. Then it is not offered, but it stays in the office.
+
+![The Hotels tab with twin and 3-share rates](/help/10-hotels.png)
+
+*The Hotels tab. It shows the twin and 3-share rates for each place, start city and grade, the hotel name, and the Offered switch.*
+
+> **اردو نوٹ:** Rates and quotes کے ہر ٹیب میں کوٹ کا ایک حصہ ہے: ہوٹل، گاڑی، جیپ، ائیر ٹکٹ، شہر، منافع اور باقی اصول۔ ریٹ بدلنے سے نئی کوٹس فوراً بدل جاتی ہیں، محفوظ کوٹس نہیں۔ ڈیلیٹ کرنے کی بجائے ریٹ بند (off) کرنا بہتر ہے۔
+
+## Where a price comes from
+
+A quote adds up all its lines. Then it adds the profit margin. Here are two examples. Both are Skardu Valley from Islamabad, 5 days, 2 adults, Gli Car, Deluxe hotel, 20 percent margin, with today's rates.
+
+| Line | By road | By air (quote 3) |
+|---|---|---|
+| Vehicle | 80,000 = 1 × (8,000 rent + 7,000 fuel) × 5 days + 5,000 toll | 61,000 = 1 × (6,000 + 6,000) × 5 days + 1,000 toll |
+| Hotel | 36,000 = 1 room × 9,000 twin × 4 nights | 36,000 = 1 room × 9,000 twin × 4 nights |
+| Arrival breakfast | 1,600 = 2 people × 800 | — (free with the hotel on air trips) |
+| Air tickets | — | 110,000 = 2 adults × 55,000 |
+| Welcome pack | — | 3,000 = 2 people × 1,500 |
+| Entry | — | 8,000 = 2 people × 4,000 |
+| Sticker | — | 500 = 1 vehicle × 500 |
+| **Subtotal** | **117,600** | **218,500** |
+| Profit, 20 percent | 23,520 | 43,700 |
+| **Guest total** | **141,120** | **262,200** |
+
+Some lines are added only when needed:
+
+- **Tour guide**: guide rate × days.
+- **Dinner**: dinner rate for the grade × adults and children × nights.
+- **Lunch**: lunch rate for the grade × adults and children × days.
+- **Children and infants on air trips**: a child pays the child part of the adult fare. A lap infant and an infant with a seat each pay their own fixed fare. These fares are in **Pricing rules**.
+- **Jeep line**: one for each group of up to 6 adults and children, at places that need a jeep.
+- **Long-route extra**: for a long road trip from Lahore. It adds an amount per vehicle for each day after a set number of days.
+- **Rooms**: people who need a seat ÷ people per room, rounded up. Only rooms with 3 guests use the 3-share rate.
+
+The package works out each hotel category in the same way. Then it rounds the total up to the next Rs 10,000. This is why the Deluxe package price for quote 3 is Rs 270,000, while the quote itself is Rs 262,200.
+
+> **اردو نوٹ:** کوٹ کی قیمت = تمام لائنوں کا جمع + منافع۔ اوپر سکردو کی دو مثالیں ہیں، ایک سڑک سے اور ایک ہوائی سفر سے۔ پیکج میں قیمت اگلے 10,000 تک بڑھا دی جاتی ہے، اس لیے پیکج کی قیمت کوٹ سے تھوڑی زیادہ ہو سکتی ہے۔
+
+## Guest requests
+
+When a guest sends a form on the website, it comes to **Requests**. There are three kinds: **Contact**, **Custom trip** and **Booking**. A Booking comes from the **Book Now** button, which also opens WhatsApp for the guest. The Dashboard shows how many requests are new.
+
+1. Open **Requests**. Click a row to read the guest's details and message.
+2. Choose a status: **New**, **In progress** or **Closed**. Click **Save status**.
+3. To price the trip, open **New quote** in a new browser tab. Build and save the quote. Then make the package.
+
+![The Requests inbox](/help/11-requests.png)
+
+*Requests: All, New, In progress and Closed, with search and filters.*
+
+The Owner and Managers can change the status. Editors can read requests. Only the Owner can delete a request.
+
+> **اردو نوٹ:** ویب سائٹ سے آنے والی ہر انکوائری Requests میں آتی ہے۔ پڑھ کر اسٹیٹس بدلیں (New، In progress، Closed) اور Save status دبائیں۔ قیمت کے لیے نئی کوٹ بنا کر پیکج بنائیں۔ انکوائری صرف Owner مٹا سکتا ہے۔
+
+## Website content
+
+The Owner and Editors keep the website up to date from the **Content** part of the menu. When you save, the change shows on the website at once.
+
+| Screen | What you can change |
+|---|---|
+| Tours | Add a tour (**New** → **New tour**). Change its title, days, photos and PDF. Choose the **Places** it belongs to. Or delete it. |
+| Places | The page for each place: banner, sections and photos |
+| Blog | Posts: cover picture and sections (**Add section**, **Remove section**) |
+| Gallery | Photos on the gallery page. You can also use these pictures in a package. |
+| Reviews | Guest reviews and their photos |
+| Home slides | The pictures and words that change on the home page |
+| Site details | Contact details and other text used on the whole website |
+
+Photos must be JPEG, PNG or WebP, up to 5 MB. A tour PDF must be a PDF file, up to 10 MB.
+
+To take a file off a page, click **Remove photo**, **Remove PDF** or **Clear photo**. Then save.
+
+Managers cannot upload or delete tours.
+
+> **اردو نوٹ:** Content مینو سے ویب سائٹ کے ٹورز، جگہیں، بلاگ، گیلری، ریویوز، ہوم سلائیڈز اور سائٹ کی تفصیلات بدلیں۔ محفوظ کرتے ہی تبدیلی ویب سائٹ پر آ جاتی ہے۔ تصویر 5 MB اور PDF 10 MB تک ہونی چاہیے۔
+
+## Users, roles, backups and activity
+
+Only the Owner uses these screens. They are under **Admin** in the menu.
+
+- **Users.** To add a person, go to **Create a login**. Type their name, email and a password, choose a role, and click **Create login**. To change a role, choose the new role and click **Save role**. To delete a login, click **Remove**. The Owner cannot remove their own login. Give each person their own login. Do not share logins.
+- **Roles.** Add a role and give it a name. Then tick what it can do: read requests, change the status of a request, edit website content, delete a tour, edit rates and quotes. Some things only the Owner can do: logins, roles, backups, deleting a price row and deleting a guest request.
+- **Backups.** Make a backup of the whole office and download it. Keep the file in a safe place, because it has logins and guest details.
+- **Activity.** The office records every save, with the person and the time. Screens show it like this: "Last saved 2 minutes ago by …". The Dashboard shows the latest changes.
+
+![The Users page](/help/12-users.png)
+
+*Users: each login and its role. Only the Owner sees this page.*
+
+> **اردو نوٹ:** یہ صرف Owner کی اسکرینیں ہیں۔ Users میں ہر شخص کا الگ لاگ اِن بنائیں، Roles میں طے کریں کون کیا کر سکتا ہے، Backups سے پورے آفس کا بیک اپ لیں اور محفوظ جگہ رکھیں۔ ہر تبدیلی کا ریکارڈ رہتا ہے کہ کس نے اور کب کی۔
+
+## Problems and questions
+
+| Problem | What to do |
+|---|---|
+| A place is not in the Place list | The place needs a hotel rate and a vehicle rate for that start city and travel type. Check the **Hotels** and **Vehicles** tabs. |
+| The package says the trip is too short | The way out and the way back must fit in the trip. The message tells you the smallest number of days. |
+| The package shows free days | The trip is longer than the middle days for that place. Add more middle days under **Day plans**. |
+| The package price is higher than the quote | The package rounds up to the next Rs 10,000. Options you tick can also change the days. |
+| I took the tick off Autumn, but the days did not change | Autumn adds only the Autumn text, badge and opening text. The days come from **Day plans**. We are agreeing with the team how Autumn should change the days. |
+| A hotel line in the price table is empty | That place has no hotel name for that grade yet. Add it under **Day plans** → **Hotel names**. |
+| A red message shows after I click Save | Nothing was saved. Read the message, fix that field, and save again. |
+| Someone changed a rate | The screen shows who saved last, and when. The Owner can see all the changes. |
+| I forgot my password | Ask the Owner to remove your login and make it again. |
+
+If you need more help, send a screenshot and the quote number to your Softbuilds contact on WhatsApp.
+
+> **اردو نوٹ:** کوئی جگہ نظر نہ آئے تو اس کا ہوٹل اور گاڑی کا ریٹ چیک کریں۔ سرخ پیغام کا مطلب ہے کچھ محفوظ نہیں ہوا: پیغام پڑھیں، ٹھیک کریں اور دوبارہ محفوظ کریں۔ کوئی اور مسئلہ ہو تو اسکرین شاٹ اور کوٹ نمبر واٹس ایپ پر بھیجیں۔

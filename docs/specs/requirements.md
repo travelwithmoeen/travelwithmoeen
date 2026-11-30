@@ -274,6 +274,18 @@ Asked for on 25 September 2026 in voice note VN-1212, and kept as Phase 2 since 
 | BR-137 | A rate place can have its own adult air fare from Islamabad, within BR-70. A quote to that place uses it in place of the Islamabad ticket in BR-21, and the start city air extra and the child and infant fares in BR-40 apply on top of it as today. A place with no fare of its own uses the Islamabad ticket. With this fare, the air hotel and vehicle rows the office adds under BR-90, and the jeep lines in BR-136, Neelum Valley Kashmir, Swat Kalam & Malam Jabba, and Kalash Valley & Chitral can be quoted by air. They are quoted by road already, with the desk v1.9 rates. |
 | BR-138 | Only the Owner and the Manager change stops, hours, the comfort limit, jeep lines, and air fares by place. After T-63, that means a role with the rates permission. Deleting a jeep line is deleting a price row, which is the Owner's only. Deleting a stop and clearing a place's air fare are edits, open to the same roles. The trip style on a tour is content, BR-05. Each save writes one activity row. The four security tests in section 12 run again before Phase 2 is accepted. |
 
+## 8j. Office help page, 1 December 2026
+
+On 1 December 2026 Zeeshan asked for the office manual inside the office, so the team can read it while they work. It looks like the office manual PDF made on 1 December 2026: English, with a short Urdu note under each section and pictures of the office screens. It stays up to date as the office changes with each release. Task T-80 builds these rules. It does not wait for Moeen, and it does not change a price.
+
+| ID | Requirement |
+|---|---|
+| BR-151 | Every signed-in office login, whatever its role, can open a Help page from a Help item at the bottom of the side menu. The page shows the office manual: its title, What's new, a list of its sections that jumps to each one, and the sections in order. Each section keeps the look of the manual PDF: headings, numbered steps, tables, button names in bold, each screenshot with its caption under it, and the Urdu note in its own box, read right to left. |
+| BR-152 | The Help page has a Download PDF button. It opens the print window, as the package document does, and the printed A4 pages look like the manual PDF: no side menu, no top bar, no buttons, a heading is not left alone at the foot of a page, and a table, a screenshot, or an Urdu note is not cut across two pages. A Word download is not built. |
+| BR-153 | The manual is kept in the repository with the code, as one text file and its screenshots. The Help page always shows the manual of the version that is deployed. It is not typed into the office and not kept in the database. |
+| BR-154 | The manual keeps up with each release. A pull request that changes what an office screen shows or does also changes the matching section of the manual, and its screenshot when the screen looks different, and adds a line to What's new with the date and what changed. A pull request that changes no screen a person sees says "Help: no change" in one of its commit messages. The standards check refuses a pull request that changes an office screen with neither. |
+| BR-155 | The manual uses short sentences and everyday words, for readers whose first language is not English. Button and screen names are written exactly as on the screen. Screenshots come from a local copy with test data, never from the live office, and never show a real guest's name, phone, email, or message, a password, or a bank detail. |
+
 ## 9. Phase 3, 21 November 2026
 
 Asked for on 29 September 2026, and kept as sprint 4. The screens follow the Month and fuel and Quote files tabs of the Meadow prototype's Trip plans screen. Phase 3 starts after Phase 2 is accepted. A number only the TWM team has, such as a season margin, a fuel price, a route distance, a guide price, or a ticket price, is typed into the office, and until it is typed, the quote works as it does today. Tasks T-73 to T-79 build these rules.
@@ -420,6 +432,7 @@ This list is the whole project. A new office route is added to this list in the 
 | `GET /api/office/quotes/[id]/guest` and `GET /api/office/quotes/[id]/driver` | Owner or Manager. The guest PDF and the driver copy of a saved quote, sent with `Cache-Control: no-store`. The guest PDF holds one total. The driver copy holds no rupee amount. T-78. |
 | `POST /api/office/quotes/[id]/files` | Owner or Manager. Saves the flight details for the driver copy. T-78. |
 | `GET /api/office/rates/export` | Owner or Manager. The live prices as an Excel file. T-79. |
+| `GET /office/help` | A signed-in Owner, Manager, or Editor, and any other role. Read only. The office manual, BR-151 to BR-155. T-80. |
 | Read guest requests | Owner, Manager, or Editor. |
 | Change a guest request status | Owner or Manager. |
 | Guest PDF or image | The guest sees one total. Staff lines and profit stay off that file. |
