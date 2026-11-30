@@ -30,6 +30,15 @@ export function PackageTab({ desk, savedBy }: { desk: SavedQuoteDesk; savedBy?: 
   // The preview reloads after each save.
   const [version, setVersion] = useState(0);
 
+  // T-37h (design section 5): only a With hotel quote builds a package for now.
+  if (quote.hotelChoice !== "with") {
+    return (
+      <Alert tone="info" title="No package for this quote" role="status">
+        Packages are for quotes with a hotel and transport. This quote is {quote.hotelChoice === "none" ? "No hotel" : "Hotel only"}.
+      </Alert>
+    );
+  }
+
   return (
     <div className="stack">
       {packageError ? (

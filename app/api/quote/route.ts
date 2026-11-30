@@ -1,6 +1,6 @@
 import { getQuoteAccess } from "@/lib/auth/quote-access";
-import { buildQuote, MAX_COUNT, readMarginPercent, type DayEdit, type MarginPercent, type NightEdit, type QuoteInput } from "@/lib/quote";
-import { loadCatalog, readAmount, readCount } from "@/lib/rates";
+import { buildQuote, HOTEL_CHOICES, MAX_COUNT, readHotelChoice, readMarginPercent, type DayEdit, type HotelChoice, type MarginPercent, type NightEdit, type QuoteInput } from "@/lib/quote";
+import { loadCatalog, readAmount, readCount, readHotelOnlyDays, readNightEdit } from "@/lib/rates";
 
 function text(body: Record<string, unknown>, key: string) {
   const value = body[key];
@@ -15,7 +15,12 @@ export async function POST(request: Request) {
     return Response.json({ ok: false, error: "The quote could not be read." }, { status: 400 });
   }
   const { signedIn, rateEditor } = await getQuoteAccess();
-  const days = readCount(text(body, "days"), "the days", 60);
+  // T-37h (BR-31, BR-50): the hotel choice, With hotel when it is left out. Hotel only sends its nights,
+  // and its days are the nights plus one.
+  const choice = readHotelChoice(text(body, "hotelChoice"));
+  if (!choice.ok) return Response.json(choice, { status: 400 });
+  const hotelChoice = choice.choice;
+  const days = hotelChoice === "only" ? readHotelOnlyDays(text(body, "nights")) : readCount(text(body, "days"), "the days", 60);
   if (!days.ok) return Response.json(days, { status: 400 });
   const adults = readCount(text(body, "adults"), "the adults", 60);
   if (!adults.ok) return Response.json(adults, { status: 400 });
@@ -34,6 +39,7 @@ export async function POST(request: Request) {
     margin = read.percent;
   }
   const input: QuoteInput = {
+    hotelChoice,
     place: text(body, "place"),
     startCity: text(body, "startCity"),
     mode: text(body, "mode") === "air" ? "air" : "road",
@@ -80,12 +86,10 @@ export async function POST(request: Request) {
   if (rateEditor && Array.isArray(body.nightEdits)) {
     const nightEdits: NightEdit[] = [];
     for (const edit of body.nightEdits) {
-      const row = edit as { night?: unknown; rate?: unknown; hotelName?: unknown };
-      const night = readCount(String(row.night ?? ""), "the night", 60);
-      if (!night.ok) return Response.json(night, { status: 400 });
-      const rate = readAmount(String(row.rate ?? ""));
-      if (!rate.ok) return Response.json(rate, { status: 400 });
-      nightEdits.push({ night: night.count, rate: rate.amount, hotelName: String(row.hotelName ?? "") });
+      const row = edit as { night?: unknown; rate?: unknown; grade?: unknown; hotelName?: unknown };
+      const read = readNightEdit(String(row.night ?? ""), String(row.grade ?? ""), String(row.rate ?? ""), String(row.hotelName ?? ""), nightEdits);
+      if (!read.ok) return Response.json(read, { status: 400 });
+      nightEdits.push(read.edit);
     }
     input.nightEdits = nightEdits;
   }
@@ -122,10 +126,20 @@ export async function POST(request: Request) {
     }
     input.paidExtras = paidExtras;
   }
-  const quote = buildQuote(input, await loadCatalog());
+  const catalog = await loadCatalog();
+  const quote = buildQuote(input, catalog);
   if (!quote.ok) return Response.json(quote, { status: 400 });
   if (!signedIn) {
+    // BR-50: a guest gets one total for the choice they made, with no lines and no profit.
     return Response.json({ ok: true, total: quote.total, hotelName: quote.hotelName, vehicleCount: quote.vehicleCount });
   }
-  return Response.json(quote);
+  // BR-50: staff also see one total for each choice, from the same quote. A choice that cannot be
+  // priced has its reason instead.
+  const totals = {} as Record<HotelChoice, { total: number } | { error: string }>;
+  for (const each of HOTEL_CHOICES) {
+    const priced = each === hotelChoice ? quote : buildQuote({ ...input, hotelChoice: each }, catalog);
+    totals[each] = priced.ok ? { total: priced.total } : { error: priced.error };
+  }
+  return Response.json({ ...quote, totals });
 }
+

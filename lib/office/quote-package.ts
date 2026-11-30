@@ -24,7 +24,7 @@ import {
   type PackageDay,
   type PackageSection,
 } from "@/lib/package";
-import { airFares, buildQuote, findStartCity, GUEST_GRADES, storedPlace, vehicleKey, type DayEdit, type NightEdit, type QuoteInput, type TripMode } from "@/lib/quote";
+import { airFares, buildQuote, DEFAULT_HOTEL_CHOICE, findStartCity, GUEST_GRADES, isHotelChoice, type HotelChoice, storedPlace, vehicleKey, type DayEdit, type NightEdit, type QuoteInput, type TripMode } from "@/lib/quote";
 import { loadCatalog } from "@/lib/rates";
 
 // T-61 (BR-109 to BR-116, BR-66, design section 15): the saved quote page and its package. Owner and
@@ -36,6 +36,8 @@ export type SavedDay = { day: number; vehicle: string; rent: number; fuel: numbe
 
 export type SavedQuote = {
   id: number;
+  // T-37h: With hotel on quotes saved before drizzle/0010_hotel_choice.sql.
+  hotelChoice: HotelChoice;
   place: string;
   startCity: string;
   mode: TripMode;
@@ -134,6 +136,7 @@ async function loadSavedQuote(id: number): Promise<SavedQuote | null> {
   ]);
   return {
     id: row.id,
+    hotelChoice: isHotelChoice(row.hotelChoice) ? row.hotelChoice : DEFAULT_HOTEL_CHOICE,
     place: row.place,
     startCity: row.startCity,
     mode: row.mode === "air" ? "air" : "road",
@@ -177,6 +180,7 @@ export function savedQuoteInput(quote: SavedQuote): { input: QuoteInput; typedNi
     else if (!other && vehicleKey(day.vehicle) !== vehicleKey(baseName)) dayEdits.push({ day: day.day, vehicle: day.vehicle });
   }
   const input: QuoteInput = {
+    hotelChoice: quote.hotelChoice,
     place: quote.place,
     startCity: quote.startCity,
     mode: quote.mode,
@@ -236,7 +240,11 @@ export function otherNeedsCount(quote: Pick<SavedQuote, "vehicle" | "otherSeats"
   return vehicleKey(quote.vehicle) === "other" && quote.otherSeats === null && quote.vehicleCount === null;
 }
 
+// T-37h (design section 5): only a With hotel quote builds a package for now.
+export const PACKAGE_NEEDS_HOTEL = "Packages are for quotes with a hotel and transport.";
+
 export async function buildPackageDocument(quote: SavedQuote, settings: QuotePackageSettings): Promise<PackageBuild> {
+  if (quote.hotelChoice !== "with") return { ok: false, error: PACKAGE_NEEDS_HOTEL };
   if (otherNeedsCount(quote)) return { ok: false, error: OTHER_NEEDS_COUNT };
   const place = storedPlace(quote.place);
   const [planRows, options, sections, catalog, names] = await Promise.all([
@@ -384,6 +392,7 @@ export async function saveQuotePackageAs(actor: SessionUser, idText: string, for
   const id = readQuoteId(idText);
   const quote = id === null ? null : await loadSavedQuote(id);
   if (!quote) return { ok: false, error: "That quote was not found." };
+  if (quote.hotelChoice !== "with") return { ok: false, error: PACKAGE_NEEDS_HOTEL };
   const stored: string[] = [];
   let dropped: string[] = [];
   const result = await keepFilesOnlyIfSaved(stored, async (): Promise<ActionResult> => {

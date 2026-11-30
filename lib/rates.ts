@@ -3,7 +3,10 @@ import { db } from "@/lib/db";
 import { airExtras, hotelRates, jeepLines, mealRates, pricingRules, seasons, startCities, vehicleRates } from "@/lib/db/schema";
 import {
   DEFAULT_MARGIN,
+  GUEST_GRADES,
   isMarginPercent,
+  type GuestGrade,
+  type NightEdit,
   type HotelRateRow,
   type JeepLineRow,
   type MarginPercent,
@@ -34,6 +37,39 @@ export function readCount(raw: string, label: string, max: number): { ok: true; 
   const count = Number(text);
   if (count > max) return { ok: false, error: `Enter ${label} of ${max} or less.` };
   return { ok: true, count };
+}
+
+// T-37h (design section 5): Hotel only asks for the nights, from 1 to 59. Its days are the nights plus
+// one, as a saved Hotel only quote keeps them.
+export function readHotelOnlyDays(raw: string): { ok: true; count: number } | { ok: false; error: string } {
+  const nights = readCount(raw, "the nights", 59);
+  if (!nights.ok) return nights;
+  if (nights.count < 1) return { ok: false, error: "Hotel only needs at least one night." };
+  return { ok: true, count: nights.count + 1 };
+}
+
+// T-37h (BR-46, BR-84): one night of Change per night, with a guest grade or a typed rate, and a hotel
+// name. A night already in the list is refused. buildQuote checks that the grade has a rate row.
+export function readNightEdit(
+  night: string,
+  grade: string,
+  rate: string,
+  hotelName: string,
+  earlier: NightEdit[],
+): { ok: true; edit: NightEdit } | { ok: false; error: string } {
+  const number = readCount(night, "the night", 59);
+  if (!number.ok) return number;
+  if (number.count < 1) return { ok: false, error: "Enter a night from 1." };
+  if (earlier.some((edit) => edit.night === number.count)) return { ok: false, error: `Night ${number.count} is changed twice.` };
+  const name = hotelName.trim();
+  if (grade.trim()) {
+    if (!GUEST_GRADES.includes(grade.trim() as GuestGrade)) return { ok: false, error: `Choose Deluxe, Executive, Luxury, or Ultra Luxury for night ${number.count}.` };
+    return { ok: true, edit: { night: number.count, grade: grade.trim(), hotelName: name } };
+  }
+  if (!rate.trim()) return { ok: false, error: `Choose a grade or type a rate for night ${number.count}.` };
+  const amount = readAmount(rate);
+  if (!amount.ok) return { ok: false, error: `${amount.error} That is the rate for night ${number.count}.` };
+  return { ok: true, edit: { night: number.count, rate: amount.amount, hotelName: name } };
 }
 
 // The saved margin, read as stored. The starting value is used only when no row is saved yet.
