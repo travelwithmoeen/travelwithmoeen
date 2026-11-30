@@ -8,6 +8,10 @@
 
 - The office manual is now inside the office, under **Help**.
 - Click **Download PDF** on the Help page to save or print it.
+- A quote now has three hotel choices: **With hotel**, **No hotel** and **Hotel only**. See **Building a quote**.
+- Under **With hotel**, **Change per night** lets you change the hotel of any night. It takes the place of **Change one night**.
+- Only a **With hotel** quote makes a package document.
+- The guest calculator on the website has the same three choices.
 
 ## Welcome
 
@@ -40,7 +44,7 @@ Only the place of each step is new. The table shows each desk step and where to 
 |---|---|---|---|
 | 1 | Open the desk file | Go to **new.travelwithmoeen.com/office** and sign in | You can use any computer or phone. Everyone sees the same data. |
 | 2 | Change hotel, vehicle, jeep or air rates | Open **Rates and quotes**. Use the tabs **Hotels**, **Vehicles**, **Jeep lines**, **Air extras**, **Start cities**, **Profit margin** and **Pricing rules** | When you save a rate, everyone gets it at once. You do not send a new file. |
-| 3 | Make a costing: place, air or road, start city, days, people, hotel category | Click **New quote**. Fill in **Route**, **Party** and **Stay and services** | The office counts rooms and vehicles for you. You can change the count. |
+| 3 | Make a costing: place, air or road, start city, days, people, hotel category | Click **New quote**. Choose the **Hotel choice**. Fill in **Route**, **Party** and **Stay and services** | The office counts rooms and vehicles for you. You can change the count. |
 | 4 | Read the price | Look at **This quote** on the right. The price for the guest is the **Guest total** | The math is the same as on the desk. |
 | 5 | Save the costing | Click **Save quote** at the bottom | The quote gets a number. The office keeps it safe, with your name and the time. |
 | 6 | Write down the client's name and mobile | Not in the office yet. Messages from the website come in under **Requests** | We are talking with the team about a client book. |
@@ -141,26 +145,40 @@ Open **Rates and quotes** and click the **Quote** tab. Or click **New** → **Ne
 
 The price is on the right, under **This quote**. It changes each time you change something.
 
-1. **Route.** Choose **Travel by** (Road or Air), the **Start city**, the **Place** and the number of **Days**. By road you can start from Islamabad or Lahore. By air you can start from Islamabad, Lahore or Karachi. You only see places that have a hotel rate and a vehicle rate for this trip.
+First, under **Hotel**, choose the **Hotel choice**:
+
+- **With hotel**: the hotel and the trip. This is the usual quote.
+- **No hotel**: the trip without the hotel. It has no rooms, no hotel grade and no meals.
+- **Hotel only**: hotel nights only. It has no vehicle, no guide and no air tickets. You choose the **City** and the number of **Nights**.
+
+Then fill in the rest. The office shows only the parts your hotel choice needs.
+
+1. **Route.** Choose **Travel by** (Road or Air), the **Start city**, the **Place** and the number of **Days**. By road you can start from Islamabad or Lahore. By air you can start from Islamabad, Lahore or Karachi. You only see places that have a hotel rate and a vehicle rate for this trip. Hotel only shows **Stay** here instead, with the **City** and **Nights**.
 2. **Party.** Type the number of **Adults**, **Children** (age 2 to 11), **Lap infants** and **Infants with a seat**. The office counts the **Rooms** and **Vehicles** for you, and shows **Auto**. You can type your own number. To go back, click **Back to auto counts**.
 3. **Vehicle.** Choose the vehicle. If you need a mix of vehicles that is not in the list, choose **Other, typed below**.
 4. **Stay and services.** Choose the **Hotel grade**. Then turn on what the trip includes: **Air tickets** (air trips only), **Tour guide**, **Dinner**, **Lunch**. You see the rate next to each one.
 5. **Profit margin.** It starts at the saved margin, 20 percent. You can change it for this quote only, with the box or the slider. Guests on the website always get the saved margin.
 6. **Changes and extras.** Use these only when you need them. They are listed below.
 
+Under **With hotel** you can choose **Nights**:
+
+- **Same hotel all nights**: every night uses the hotel grade you chose. This is the usual quote.
+- **Change per night**: a list of every night. For each night, choose **Rate from**: keep the **Starting rate**, pick another hotel grade, or type a rate. You can also type the hotel name for that night. If you go back to **Same hotel all nights**, the changes are removed.
+
 Changes and extras:
 
-- **Change one night**: use a different hotel rate and hotel name for one night. The other nights do not change.
 - **That day**: for one day, take away the vehicle, add a jeep, or use a bigger vehicle.
 - **Paid extra**: add a cost, with a name and an amount.
 
-Each line under **This quote** shows how it was worked out. For example: "1 × Gli Car · (8,000 rent + 7,000 fuel) × 5 days + 5,000 toll". Under the lines you see the **Subtotal**, the **Profit** and the **Guest total**. Staff see every line. The guest sees only one total.
+Each line under **This quote** shows how it was worked out. For example: "1 × Gli Car · (8,000 rent + 7,000 fuel) × 5 days + 5,000 toll". Under the lines you see the **Subtotal**, the **Profit** and the **Guest total**. Under the total you also see the price for each hotel choice: **With hotel**, **No hotel** and **Hotel only**. Staff see every line. The guest sees only one total.
 
-![The quote screen with Route, Party and the This quote panel](/help/03-quote-screen.png)
+A quote is refused when it has nothing to price: **Hotel only** needs at least one night, and **No hotel** needs at least one service, such as a vehicle on one day.
 
-*The quote screen. Route and Party are on the left. This quote is on the right. Save quote is at the bottom.*
+![The quote screen with Hotel, Route and the This quote panel](/help/03-quote-screen.png)
 
-> **اردو نوٹ:** New quote کھولیں۔ سفر کا طریقہ، شہر، جگہ اور دن چنیں، پھر مسافر، گاڑی اور ہوٹل کی کیٹیگری۔ کمرے اور گاڑیاں خود گنی جاتی ہیں۔ دائیں طرف قیمت فوراً بدلتی ہے۔ ضرورت ہو تو ایک رات کا ریٹ یا ایک دن کی گاڑی بدل سکتے ہیں۔
+*The quote screen. Hotel and Route are on the left. This quote is on the right, with the price for each hotel choice. Save quote is at the bottom.*
+
+> **اردو نوٹ:** New quote کھولیں۔ پہلے ہوٹل کا انتخاب کریں: With hotel (ہوٹل اور سفر)، No hotel (صرف سفر، ہوٹل اور کھانا نہیں) یا Hotel only (صرف ہوٹل کی راتیں)۔ پھر شہر، جگہ، دن، مسافر، گاڑی اور ہوٹل کی کیٹیگری چنیں۔ کمرے اور گاڑیاں خود گنی جاتی ہیں۔ دائیں طرف قیمت فوراً بدلتی ہے، اور تینوں انتخاب کی قیمت بھی نظر آتی ہے۔ Change per night سے ہر رات کا ہوٹل یا ریٹ بدل سکتے ہیں۔
 
 ## Saving a quote
 
@@ -180,6 +198,8 @@ Click **Save quote** at the bottom of the screen. You see **Saving…**. Then a 
 ## Making the package document
 
 Open a saved quote. Click the **Package** tab.
+
+Only a **With hotel** quote makes a package. For a **No hotel** or **Hotel only** quote, the Package tab says that packages are for quotes with a hotel and transport.
 
 The package is the document the guest gets. It has a cover, the plan for each day, prices for each hotel category, the services, and the policies. Its prices use today's rates, and the total is rounded up to the next Rs 10,000.
 
