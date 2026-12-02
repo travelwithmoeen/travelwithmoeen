@@ -4,6 +4,7 @@ import {
   check,
   integer,
   jsonb,
+  numeric,
   pgEnum,
   pgTable,
   serial,
@@ -97,7 +98,9 @@ export const tours = pgTable("tours", {
   featured: boolean("featured").notNull().default(false),
   priceSource: priceSource("price_source").notNull().default("excel"),
   sortOrder: integer("sort_order").notNull().default(0),
-});
+  // T-71 (BR-135): one trip style, or none. The column comes with T-70's migration.
+  style: text("style"),
+}, (table) => [check("tours_style_check", sql`${table.style} is null or ${table.style} in ('Comfort', 'Luxury', 'Adventure', 'Exploration')`)]);
 
 export const tourDays = pgTable(
   "tour_days",
@@ -255,6 +258,8 @@ export const pricingRules = pgTable("pricing_rules", {
   lapInfantFare: integer("lap_infant_fare").notNull(),
   seatInfantFare: integer("seat_infant_fare").notNull(),
   peoplePerRoom: integer("people_per_room").notNull(),
+  // T-70 (BR-133): a day over this many hours shows Long day. It starts at 8 and is typed in half hours.
+  comfortHours: numeric("comfort_hours", { precision: 3, scale: 1, mode: "number" }).notNull().default(8),
 });
 
 // BR-87 and BR-88: the dinner rate per night and the lunch rate per day, per person, for each grade.
@@ -392,12 +397,40 @@ export const dayPlans = pgTable(
     overnight: text("overnight").notNull(),
     pricePlace: text("price_place"),
     sections: jsonb("sections").$type<DayPlanSection[]>().notNull().default([]),
+    // T-70 (BR-132): the hours of driving that day, in half hours from 0 to 16.
+    driveHours: numeric("drive_hours", { precision: 3, scale: 1, mode: "number" }).notNull().default(0),
   },
   (table) => [
     index("day_plans_place_part_position_idx").on(table.place, table.part, table.position),
     check("day_plans_part_check", sql`${table.part} in ('out_air', 'out_road', 'middle', 'back_air', 'back_road')`),
   ],
 );
+
+// T-70 (BR-132): the stops of a day plan, in order, up to 12. A stop has a name, the hours spent there
+// in half hours from 0 to 16, and whether it is an extra stop. A stop goes with its day.
+export const dayPlanStops = pgTable(
+  "day_plan_stops",
+  {
+    id: serial("id").primaryKey(),
+    dayPlanId: integer("day_plan_id")
+      .notNull()
+      .references(() => dayPlans.id, { onDelete: "cascade" }),
+    position: integer("position").notNull(),
+    name: text("name").notNull(),
+    hours: numeric("hours", { precision: 3, scale: 1, mode: "number" }).notNull().default(0),
+    extra: boolean("extra").notNull().default(false),
+  },
+  (table) => [
+    index("day_plan_stops_day_position_idx").on(table.dayPlanId, table.position),
+    check("day_plan_stops_hours_check", sql`${table.hours} >= 0 and ${table.hours} <= 16 and (${table.hours} * 2) = round(${table.hours} * 2)`),
+  ],
+);
+
+// T-72 (BR-137): a rate place's own adult air fare from Islamabad. The table comes with T-70's migration.
+export const placeAirFares = pgTable("place_air_fares", {
+  place: text("place").primaryKey(),
+  fare: integer("fare").notNull(),
+});
 
 // BR-111: one hotel-names line for each rate place and grade. A blank line is not stored.
 export const placeHotelNames = pgTable(
@@ -450,6 +483,11 @@ export const quotePackages = pgTable(
     flightNote: boolean("flight_note").notNull().default(true),
     optionIds: integer("option_ids").array().notNull().default(sql`'{}'::integer[]`),
     pictures: text("pictures").array().notNull().default(sql`'{}'::text[]`),
+    // T-71 (BR-135): one trip style, or none. The column comes with T-70's migration.
+    style: text("style"),
   },
-  (table) => [check("quote_packages_pictures_check", sql`cardinality(${table.pictures}) <= 3`)],
+  (table) => [
+    check("quote_packages_pictures_check", sql`cardinality(${table.pictures}) <= 3`),
+    check("quote_packages_style_check", sql`${table.style} is null or ${table.style} in ('Comfort', 'Luxury', 'Adventure', 'Exploration')`),
+  ],
 );

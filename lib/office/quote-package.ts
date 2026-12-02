@@ -1,11 +1,11 @@
 import { and, arrayContains, asc, eq, ne } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { dayPlans, photos, placeHotelNames, quoteDays, quoteExtras, quoteNights, quotePackages, quotes } from "@/lib/db/schema";
+import { dayPlans, photos, placeHotelNames, pricingRules, quoteDays, quoteExtras, quoteNights, quotePackages, quotes } from "@/lib/db/schema";
 import { can } from "@/lib/auth/permissions";
 import type { SessionUser } from "@/lib/auth/session";
 import { forbidden, type ActionResult } from "@/lib/http/result";
 import { recordActivity } from "@/lib/office/activity";
-import { toDayPlanRow, readLine } from "@/lib/office/day-plans";
+import { dayPlanRowsFor, readLine } from "@/lib/office/day-plans";
 import { chosenFile, keepFilesOnlyIfSaved } from "@/lib/office/forms";
 import { deleteOfficeFiles, droppedOfficeFiles } from "@/lib/office/media";
 import { storedOptions } from "@/lib/office/package-options";
@@ -13,6 +13,9 @@ import { storedSections } from "@/lib/office/package-sections";
 import { lockRateNames } from "@/lib/office/rates";
 import { readRecordId } from "@/lib/office/record-id";
 import {
+  dayFlags,
+  dayHours,
+  DEFAULT_COMFORT_HOURS,
   hotelLine,
   nightPricePlaces,
   nightsByOvernight,
@@ -254,7 +257,7 @@ export async function buildPackageDocument(quote: SavedQuote, settings: QuotePac
     loadCatalog(),
     db.select().from(placeHotelNames),
   ]);
-  const built = packageDays({ place, mode: quote.mode, days: quote.days, startCity: quote.startCity }, planRows.map(toDayPlanRow), options, settings.optionIds);
+  const built = packageDays({ place, mode: quote.mode, days: quote.days, startCity: quote.startCity }, await dayPlanRowsFor(db, planRows), options, settings.optionIds);
   if (!built.ok) return { ok: false, error: built.error };
   const days = built.days;
   const extras = packageExtras(place, options, settings.optionIds);
@@ -351,11 +354,22 @@ export async function loadQuotePackageAs(actor: SessionUser, idText: string) {
   const quote = id === null ? null : await loadSavedQuote(id);
   if (!quote) return { ok: false as const, error: "That quote was not found.", status: 404 as const };
   const { settings, saved } = await storedSettings(quote);
-  const [options, gallery, built] = await Promise.all([
+  const [options, gallery, built, rules] = await Promise.all([
     storedOptions(db),
     db.select({ src: photos.src, alt: photos.alt }).from(photos).orderBy(asc(photos.id)),
     buildPackageDocument(quote, settings),
+    db.select({ comfortHours: pricingRules.comfortHours }).from(pricingRules).orderBy(asc(pricingRules.id)).limit(1),
   ]);
+  // T-70 (BR-133): each day with hours or a flag, with its total, so the Package tab can show Long day and
+  // Rushed day. They come from the same dayHours and dayFlags as the Day plans screen.
+  const comfortHours = rules[0]?.comfortHours ?? DEFAULT_COMFORT_HOURS;
+  const dayNotes = built.ok
+    ? built.document.days.flatMap((day) => {
+        const hours = dayHours(day);
+        const flags = dayFlags(day, comfortHours);
+        return hours > 0 || flags.rushed ? [{ day: day.day, title: day.title, hours, long: flags.long, rushed: flags.rushed }] : [];
+      })
+    : [];
   return {
     ok: true as const,
     quote,
@@ -366,6 +380,8 @@ export async function loadQuotePackageAs(actor: SessionUser, idText: string) {
     // BR-102 and BR-114: only a role that may upload, the Owner, uploads a new picture.
     canUpload: can(actor, "content.edit"),
     packageError: built.ok ? null : built.error,
+    comfortHours,
+    dayNotes,
   };
 }
 

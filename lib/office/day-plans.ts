@@ -1,13 +1,14 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { dayPlans, packageOptions, placeHotelNames } from "@/lib/db/schema";
+import { dayPlans, dayPlanStops, packageOptions, placeHotelNames, pricingRules } from "@/lib/db/schema";
 import { can } from "@/lib/auth/permissions";
 import type { SessionUser } from "@/lib/auth/session";
 import { forbidden, type ActionResult } from "@/lib/http/result";
 import { recordActivity } from "@/lib/office/activity";
 import { lockRateNames, ratePlaces, type Transaction } from "@/lib/office/rates";
+import { readHours } from "@/lib/rates";
 import { readRecordId } from "@/lib/office/record-id";
-import { DAY_PLAN_LIMITS, DAY_PLAN_PART_LABELS, DAY_PLAN_PARTS, type DayPlanPart, type DayPlanRow, type DayPlanSection } from "@/lib/package";
+import { DAY_PLAN_LIMITS, DEFAULT_COMFORT_HOURS, DAY_PLAN_PART_LABELS, DAY_PLAN_PARTS, STOP_LIMITS, type DayPlanPart, type DayPlanRow, type DayPlanSection, type DayPlanStop } from "@/lib/package";
 import { GUEST_GRADES } from "@/lib/quote";
 
 // T-58 (BR-105, BR-111, BR-116, design section 15): the day plans of each rate place and its
@@ -58,7 +59,7 @@ function readSections(formData: FormData): Read<DayPlanSection[]> {
   return { ok: true, value: sections };
 }
 
-type DayFields = { title: string; overnight: string; pricePlace: string | null; sections: DayPlanSection[] };
+type DayFields = { title: string; overnight: string; pricePlace: string | null; sections: DayPlanSection[]; driveHours?: number };
 
 // The fields of a day. "Priced as" is blank for the quote's own place, or one of the rate places.
 function readDay(formData: FormData, places: string[]): Read<DayFields> {
@@ -70,10 +71,15 @@ function readDay(formData: FormData, places: string[]): Read<DayFields> {
   if (pricedText && !places.includes(pricedText)) return { ok: false, error: "Choose a rate place to price the night at, or leave it blank." };
   const sections = readSections(formData);
   if (!sections.ok) return sections;
-  return { ok: true, value: { title: title.value, overnight: overnight.value, pricePlace: pricedText || null, sections: sections.value } };
+  const drive = readHours(formData.get("driveHours"), "the drive hours");
+  if (!drive.ok) return drive;
+  return {
+    ok: true,
+    value: { title: title.value, overnight: overnight.value, pricePlace: pricedText || null, sections: sections.value, ...(drive.value === null ? {} : { driveHours: drive.value }) },
+  };
 }
 
-export function toDayPlanRow(row: typeof dayPlans.$inferSelect): DayPlanRow {
+export function toDayPlanRow(row: typeof dayPlans.$inferSelect, stops: DayPlanStop[] = []): DayPlanRow {
   return {
     id: row.id,
     place: row.place,
@@ -83,7 +89,27 @@ export function toDayPlanRow(row: typeof dayPlans.$inferSelect): DayPlanRow {
     overnight: row.overnight,
     pricePlace: row.pricePlace,
     sections: row.sections,
+    driveHours: row.driveHours,
+    stops,
   };
+}
+
+// T-70: the day plans of a place, each with its stops in order.
+export async function dayPlanRowsFor(reader: typeof db | Transaction, rows: (typeof dayPlans.$inferSelect)[]): Promise<DayPlanRow[]> {
+  const stops =
+    rows.length === 0
+      ? []
+      : await reader
+          .select()
+          .from(dayPlanStops)
+          .where(inArray(dayPlanStops.dayPlanId, rows.map((row) => row.id)))
+          .orderBy(asc(dayPlanStops.position), asc(dayPlanStops.id));
+  return rows.map((row) =>
+    toDayPlanRow(
+      row,
+      stops.filter((stop) => stop.dayPlanId === row.id).map((stop) => ({ id: stop.id, name: stop.name, hours: stop.hours, extra: stop.extra })),
+    ),
+  );
 }
 
 async function partDays(reader: typeof db | Transaction, place: string, part: DayPlanPart) {
@@ -99,6 +125,8 @@ export type DayPlanDesk = {
   place: string | null;
   days: DayPlanRow[];
   hotelNames: { grade: string; names: string }[];
+  // T-70 (BR-133): a day over this many hours shows Long day.
+  comfortHours: number;
   // T-59: the options that swap to a day, by day id. Such a day only appears in packages with one of
   // them ticked, so the screen says so.
   swapOptions: Record<number, string[]>;
@@ -111,14 +139,15 @@ export async function loadDayPlansAs(actor: SessionUser, asked: string | null) {
   const places = (await ratePlaces()).sort((a, b) => a.localeCompare(b));
   const place = asked ? (places.find((name) => name === asked) ?? null) : (places[0] ?? null);
   if (asked && !place) return { ok: false as const, error: "That place was not found." };
-  const desk: DayPlanDesk = { places, place, days: [], hotelNames: [], swapOptions: {} };
+  const [rules] = await db.select({ comfortHours: pricingRules.comfortHours }).from(pricingRules).orderBy(asc(pricingRules.id)).limit(1);
+  const desk: DayPlanDesk = { places, place, days: [], hotelNames: [], comfortHours: rules?.comfortHours ?? DEFAULT_COMFORT_HOURS, swapOptions: {} };
   if (place) {
     const [days, names, options] = await Promise.all([
       db.select().from(dayPlans).where(eq(dayPlans.place, place)).orderBy(asc(dayPlans.part), asc(dayPlans.position), asc(dayPlans.id)),
       db.select().from(placeHotelNames).where(eq(placeHotelNames.place, place)),
       db.select({ name: packageOptions.name, swapTo: packageOptions.swapTo }).from(packageOptions).orderBy(asc(packageOptions.sortOrder), asc(packageOptions.id)),
     ]);
-    desk.days = days.map(toDayPlanRow);
+    desk.days = await dayPlanRowsFor(db, days);
     for (const option of options) {
       if (option.swapTo !== null && days.some((day) => day.id === option.swapTo)) (desk.swapOptions[option.swapTo] ??= []).push(option.name);
     }
@@ -207,6 +236,88 @@ async function moveDay(tx: Transaction, actor: SessionUser, formData: FormData):
   return { ok: true, message: `Day moved ${direction}: ${row.title}.` };
 }
 
+// T-70 (BR-132): the stops of a day. Each save writes one activity row, kind day_plan, on the day.
+function readStop(formData: FormData): Read<{ name: string; hours: number; extra: boolean }> {
+  const name = readLine(formData.get("name"), "the stop name", STOP_LIMITS.name);
+  if (!name.ok) return name;
+  const hours = readHours(formData.get("hours"), "the hours at the stop");
+  if (!hours.ok) return hours;
+  if (hours.value === null) return { ok: false, error: `Enter the hours at the stop from 0 to ${STOP_LIMITS.maxHours}, in half hours, such as 1.5.` };
+  const extra = ["on", "true", "1"].includes(String(formData.get("extra") ?? ""));
+  return { ok: true, value: { name: name.value, hours: hours.value, extra } };
+}
+
+async function stopsOf(reader: typeof db | Transaction, dayId: number) {
+  return reader.select().from(dayPlanStops).where(eq(dayPlanStops.dayPlanId, dayId)).orderBy(asc(dayPlanStops.position), asc(dayPlanStops.id));
+}
+
+async function findStop(tx: Transaction, formData: FormData) {
+  const id = readRecordId(formData.get("id"));
+  if (id === null) return null;
+  const [stop] = await tx.select().from(dayPlanStops).where(eq(dayPlanStops.id, id)).limit(1);
+  if (!stop) return null;
+  const [day] = await tx.select().from(dayPlans).where(eq(dayPlans.id, stop.dayPlanId)).limit(1);
+  return day ? { stop, day } : null;
+}
+
+function stopWhere(day: typeof dayPlans.$inferSelect) {
+  return `day ${day.title}, ${day.place}, ${partLabel(day.part)}`;
+}
+
+async function addStop(tx: Transaction, actor: SessionUser, formData: FormData): Promise<ActionResult> {
+  const dayId = readRecordId(formData.get("dayId"));
+  const [day] = dayId === null ? [] : await tx.select().from(dayPlans).where(eq(dayPlans.id, dayId)).limit(1);
+  if (!day) return { ok: false, error: "That day was not found." };
+  const fields = readStop(formData);
+  if (!fields.ok) return fields;
+  const current = await stopsOf(tx, day.id);
+  if (current.length >= STOP_LIMITS.stops) return { ok: false, error: `A day can have up to ${STOP_LIMITS.stops} stops.` };
+  const position = (current.at(-1)?.position ?? -1) + 1;
+  await tx.insert(dayPlanStops).values({ dayPlanId: day.id, position, ...fields.value });
+  await recordActivity(tx, actor, { kind: "day_plan", recordId: day.id, text: `Added stop ${fields.value.name} to ${stopWhere(day)}` });
+  return { ok: true, message: `Stop added: ${fields.value.name}.` };
+}
+
+async function updateStop(tx: Transaction, actor: SessionUser, formData: FormData): Promise<ActionResult> {
+  const found = await findStop(tx, formData);
+  if (!found) return { ok: false, error: "That stop was not found." };
+  const fields = readStop(formData);
+  if (!fields.ok) return fields;
+  await tx.update(dayPlanStops).set(fields.value).where(eq(dayPlanStops.id, found.stop.id));
+  await recordActivity(tx, actor, { kind: "day_plan", recordId: found.day.id, text: `Changed stop ${fields.value.name}, ${stopWhere(found.day)}` });
+  return { ok: true, message: `Stop saved: ${fields.value.name}.` };
+}
+
+async function deleteStop(tx: Transaction, actor: SessionUser, formData: FormData): Promise<ActionResult> {
+  const found = await findStop(tx, formData);
+  if (!found) return { ok: false, error: "That stop was not found." };
+  await tx.delete(dayPlanStops).where(eq(dayPlanStops.id, found.stop.id));
+  // The stops left are numbered again from 0, so two never share a place.
+  for (const [position, stop] of (await stopsOf(tx, found.day.id)).entries()) {
+    if (stop.position !== position) await tx.update(dayPlanStops).set({ position }).where(eq(dayPlanStops.id, stop.id));
+  }
+  await recordActivity(tx, actor, { kind: "day_plan", recordId: found.day.id, text: `Deleted stop ${found.stop.name}, ${stopWhere(found.day)}` });
+  return { ok: true, message: `Stop deleted: ${found.stop.name}.` };
+}
+
+async function moveStop(tx: Transaction, actor: SessionUser, formData: FormData): Promise<ActionResult> {
+  const found = await findStop(tx, formData);
+  if (!found) return { ok: false, error: "That stop was not found." };
+  const direction = String(formData.get("direction") ?? "");
+  if (direction !== "up" && direction !== "down") return { ok: false, error: "Choose up or down." };
+  const stops = await stopsOf(tx, found.day.id);
+  const from = stops.findIndex((stop) => stop.id === found.stop.id);
+  const to = direction === "up" ? from - 1 : from + 1;
+  if (to < 0 || to >= stops.length) return { ok: false, error: direction === "up" ? "That stop is already first." : "That stop is already last." };
+  const order = [...stops];
+  [order[from], order[to]] = [order[to], order[from]];
+  for (const [position, stop] of order.entries()) {
+    if (stop.position !== position) await tx.update(dayPlanStops).set({ position }).where(eq(dayPlanStops.id, stop.id));
+  }
+  await recordActivity(tx, actor, { kind: "day_plan", recordId: found.day.id, text: `Moved stop ${found.stop.name} ${direction} to stop ${to + 1}, ${stopWhere(found.day)}` });
+  return { ok: true, message: `Stop moved ${direction}: ${found.stop.name}.` };
+}
+
 // BR-111: one line for each place and guest grade. Premier is stored on the rates but never offered
 // (BR-18), so it has no line. A blank line removes the stored one.
 async function saveHotelNames(tx: Transaction, actor: SessionUser, formData: FormData, places: string[]): Promise<ActionResult> {
@@ -235,7 +346,7 @@ async function saveHotelNames(tx: Transaction, actor: SessionUser, formData: For
 export async function saveDayPlanAs(actor: SessionUser, formData: FormData): Promise<ActionResult> {
   if (!can(actor, "rates.edit")) return forbidden("You cannot change the day plans.");
   const action = String(formData.get("action") ?? "");
-  if (!["add", "update", "delete", "move", "hotel_names"].includes(action)) return { ok: false, error: "Choose what to save." };
+  if (!["add", "update", "delete", "move", "hotel_names", "stop_add", "stop_update", "stop_delete", "stop_move"].includes(action)) return { ok: false, error: "Choose what to save." };
   return db.transaction(async (tx): Promise<ActionResult> => {
     await lockRateNames(tx);
     const places = await ratePlaces(tx);
@@ -243,6 +354,10 @@ export async function saveDayPlanAs(actor: SessionUser, formData: FormData): Pro
     if (action === "update") return updateDay(tx, actor, formData, places);
     if (action === "delete") return deleteDay(tx, actor, formData);
     if (action === "move") return moveDay(tx, actor, formData);
+    if (action === "stop_add") return addStop(tx, actor, formData);
+    if (action === "stop_update") return updateStop(tx, actor, formData);
+    if (action === "stop_delete") return deleteStop(tx, actor, formData);
+    if (action === "stop_move") return moveStop(tx, actor, formData);
     return saveHotelNames(tx, actor, formData, places);
   });
 }
