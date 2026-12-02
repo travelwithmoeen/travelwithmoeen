@@ -1,7 +1,7 @@
 # T-37 security note
 
 **Branch:** `t-37i-close-t37`  
-**Date:** 1 December 2026
+**Date:** 2 December 2026
 
 Every run was on a local copy: the local database, the local media stand-in, and `localhost:3000`. No run used a Vercel store or `new.travelwithmoeen.com`.
 
@@ -11,17 +11,17 @@ Passed. It reported 91 warnings, the same 91 as on `main`, and no errors. `npx t
 
 ## 2. SCA: `npm run check:sca`
 
-**It does not pass.** It reports 4 high findings, and they are one finding. Before this pull request it reported 5: those 4 and one critical.
+**It passes: 0 vulnerabilities.** It passes because of an `overrides` entry that Zeeshan added in `package.json`. Before this pull request it reported 5 findings: one critical and 4 high.
 
-**Fixed: `cross-spawn`, critical.** [GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m) is a command injection on Windows when a batch file is spawned. `cross-spawn` moved from 7.0.6 to 7.1.2 in `package-lock.json`. That is the only package that changed, and `package.json` did not change. ESLint and `execa` bring it in. `npm audit fix` was not used, because it would also have written 140 optional platform packages, such as `lightningcss` for Windows and Linux, into the lockfile.
+**Fixed: `cross-spawn`, critical.** [GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m) is a command injection on Windows when a batch file is spawned. `cross-spawn` moved from 7.0.6 to 7.1.2 in `package-lock.json`. ESLint and `execa` bring it in. `npm audit fix` was not used, because it would also have written 140 optional platform packages, such as `lightningcss` for Windows and Linux, into the lockfile.
 
-**Left: `zod` below 4.6.6, high.** [GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5): `zod` can run out of memory when it validates a very large array or set that has size limits. npm lists four packages for it, because they are one chain: `@vercel/blob` 2.9.0, then `@vercel/oidc` 3.8.10, then `@vercel/cli-config` 0.3.1, which pins `zod` 4.1.11.
+**Fixed by the override: `zod` below 4.6.6, high.** [GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5): `zod` can run out of memory when it validates a very large array or set that has size limits. npm listed four packages for it, because they are one chain: `@vercel/blob` 2.9.0, then `@vercel/oidc` 3.8.10, then `@vercel/cli-config` 0.3.1, which pinned `zod` 4.1.11.
 
-- `@vercel/blob` 2.9.0 is already the newest 2.x. The only fix npm offers is `@vercel/blob` 2.4.0, which is older, so it was not installed. `npm audit fix --force` was not run. This is the rule in T-65.
-- It does not reach this site. `zod` is used only in `@vercel/cli-config`, and only to check the Vercel command-line tool's own settings file on the machine that runs it. Its checks are plain objects and strings. They have no arrays or sets with limits. The website never gives it a request, a form field, or an upload.
-- An `overrides` entry for `zod` in `package.json` would clear it. That needs Zeeshan's yes, so none was added.
+- `@vercel/blob` 2.9.0 is already the newest 2.x. The only fix npm offered was `@vercel/blob` 2.4.0, which is older, so it was not installed. `npm audit fix --force` was not run. This is the rule in T-65.
+- The `overrides` entry makes `@vercel/cli-config` use `zod` 4.6.7. It was added with Zeeshan's yes, in commit 7142f35.
+- It did not reach this site before the override either. `zod` is used only in `@vercel/cli-config`, and only to check the Vercel command-line tool's own settings file on the machine that runs it. The website never gave it a request, a form field, or an upload.
 
-`node_modules` still has `cross-spawn` 7.0.6 installed. A change that edits the installed folder by hand was not run. The checks below ran with 7.0.6. After `npm ci`, the installed copy is 7.1.2.
+The ZAP, `check:step3`, and Safari runs used a `node_modules` that still had `cross-spawn` 7.0.6, because a change that edits the installed folder by hand was not run. After `npm ci`, the installed copy is 7.1.2 and `zod` is 4.6.7. On that install, `check:sca` reports 0 vulnerabilities, `tsc`, lint (0 errors, 91 warnings), `check:standards`, and `next build` pass, `check:step3` passes in full, and Chrome passed 192 of 192 visits.
 
 ## 3. DAST: OWASP ZAP baseline
 
@@ -58,7 +58,7 @@ Every office page, for an Owner, a Manager, and an Editor, at computer size (144
 | Chrome | 150.0.7871.125 | 192 of 192 visits passed |
 | Firefox | 157.0.1 | 192 of 192 visits passed |
 | Brave | 150.1.92.144 | 192 of 192 visits passed |
-| Edge | 155.0.4283.62 | **Not run.** It does not start on this Mac (macOS 12.7.6): the app needs a newer macOS. Brave uses the same Chromium engine as Edge, so it stands in, but it is not Edge. |
-| Safari | 17.6 | **Not run.** It needs Develop, then Allow Remote Automation, turned on, and this pull request goes without it. |
+| Edge | 158 (Windows, headless) | 66 of 66 visits passed, run by Zeeshan: Owner, Manager, and Editor at 1440 px and 390 px. It does not start on the Mac used for the other runs (macOS 12.7.6). |
+| Safari | 17.6 | 192 of 192 visits passed. Run on 2 December 2026, with Allow Remote Automation turned on, on the same local copy as the other runs. |
 
 Console errors were read through the Chrome DevTools protocol in Chrome and Brave, and through WebDriver BiDi in Firefox. The Help page was also checked at both sizes after the manual changed: the section list links to the new Your settings section, its picture loads, no step still says **Save status**, and all 16 Urdu notes read right to left.
