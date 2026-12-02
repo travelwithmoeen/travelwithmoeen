@@ -12,6 +12,12 @@
 - Under **With hotel**, **Change per night** lets you change the hotel of any night. It takes the place of **Change one night**.
 - Only a **With hotel** quote makes a package document.
 - The guest calculator on the website has the same three choices.
+- Corrected **Requests**: choosing a status saves at once. There is no **Save status** button.
+- Corrected **Users**: you type an email and a password, not a name. Each person adds their own name under **Settings**. To change a role, click the button that appears, such as **Make Manager**.
+- Corrected **Backups**: the button is **Back up now**. A backup also runs every night.
+- Corrected **Package options**: the field names are now the same as on the screen.
+- New: **Your settings** explains **Settings**, with your name, **Appearance** and **Density**.
+- New: under **Rates and pricing rules**, how to add a rate, rename a place, and add a start city.
 
 ## Welcome
 
@@ -31,6 +37,7 @@ How to use this manual:
 - Button and screen names are in **bold**. They look the same on your screen.
 - Each section ends with a short note in Urdu.
 - The office is at **new.travelwithmoeen.com/office**. Sign in with your own email and password.
+- You can read this manual in the office at any time. Click **Help** at the bottom of the menu on the left. Click **Download PDF** to print it.
 
 > **اردو نوٹ:** آفس ایک ویب سائٹ ہے جہاں ٹیم ٹرپ کی قیمت نکالتی ہے، کوٹ محفوظ کرتی ہے، مہمان کے لیے پیکج بناتی ہے اور ویب سائٹ اپ ڈیٹ کرتی ہے۔ سب ایک ہی آفس استعمال کرتے ہیں، اس لیے ہر تبدیلی سب کو فوراً نظر آتی ہے۔ بٹنوں کے نام انگریزی میں ہیں، بالکل ویسے جیسے اسکرین پر ہیں۔
 
@@ -100,7 +107,7 @@ Some desk features are not in the office yet: the client book, copy quote as tex
 2. Type your email and password.
 3. Click **Sign in**.
 
-Your name and role are at the bottom of the menu on the left. **Sign out** is there too.
+Your name and role are at the bottom of the menu on the left. Click them to see **Settings** and **Sign out**.
 
 Forgot your password? Ask the Owner. The Owner removes your login and makes it again.
 
@@ -116,13 +123,31 @@ Your role decides what you see. The office starts with three roles. The Owner ca
 | Manager | Dashboard, Requests, Rates and quotes | Price trips, save quotes, make packages, change rates and pricing rules, change the status of a request |
 | Editor | Dashboard, Requests, Tours, Places, Blog, Gallery, Reviews, Home slides, Site details | Keep the website up to date, delete a tour, read requests |
 
+Every role also sees **Help**, at the bottom of the menu. It opens this manual.
+
 The **New** button is at the top right. Use it to start a new quote, tour, gallery photo, review, home slide or office login. You only see the items your role allows.
 
 ![The dashboard with the menu on the left](/help/02-dashboard.png)
 
-*The dashboard. It shows new requests, the profit margin, the last backup, and things to check today. The menu is on the left.*
+*The dashboard. It shows how many requests are new, the profit margin, the last backup, the latest requests, things to check today, and recent changes. The menu is on the left.*
 
 > **اردو نوٹ:** اپنی ای میل اور پاس ورڈ سے سائن اِن کریں۔ آپ کو وہی مینو نظر آتا ہے جو آپ کے رول کے لیے ہے: Manager قیمتیں اور کوٹس، Editor ویب سائٹ، اور Owner سب کچھ۔ پاس ورڈ بھول جائیں تو Owner سے کہیں۔
+
+## Your settings
+
+Click your name at the bottom of the menu on the left. Then click **Settings**. These settings are only for you.
+
+1. **Profile.** Type your **Name**, up to 60 characters. Click **Save name**. Your name then shows instead of your email in the menu, in **Users**, and in the note that says who saved a change. Leave it empty to show your email. Your email and role are shown below it. Only the Owner can change them, under **Users**.
+2. **Appearance.** Choose **System**, **Light**, **Dark** or **High contrast**. **System** follows the light or dark setting of your computer or phone.
+3. **Density.** Choose **Comfortable** or **Compact**. **Compact** makes buttons and fields smaller, so more rows fit on the screen.
+
+**Appearance** and **Density** change at once. There is no Save button for them. They are kept in this browser only. If you sign in on another computer, choose them again.
+
+![The Settings page](/help/13-settings.png)
+
+*Settings: your name, Appearance and Density.*
+
+> **اردو نوٹ:** نیچے بائیں کونے میں اپنے نام پر کلک کریں، پھر Settings کھولیں۔ وہاں اپنا نام لکھ کر Save name دبائیں، تو مینو اور Users میں ای میل کی جگہ آپ کا نام نظر آئے گا۔ Appearance سے System، Light، Dark یا High contrast چنیں، اور Density سے Comfortable یا Compact۔ یہ دونوں فوراً بدل جاتے ہیں اور صرف اسی براؤزر میں رہتے ہیں۔
 
 ## The daily work at a glance
 
@@ -149,7 +174,7 @@ First, under **Hotel**, choose the **Hotel choice**:
 
 - **With hotel**: the hotel and the trip. This is the usual quote.
 - **No hotel**: the trip without the hotel. It has no rooms, no hotel grade and no meals.
-- **Hotel only**: hotel nights only. It has no vehicle, no guide and no air tickets. You choose the **City** and the number of **Nights**.
+- **Hotel only**: hotel nights only. It has no vehicle, no guide and no air tickets. It keeps **Dinner** and **Lunch**. You choose the **City** and the number of **Nights**.
 
 Then fill in the rest. The office shows only the parts your hotel choice needs.
 
@@ -251,11 +276,11 @@ The text for each day, for each place.
 
 The options you tick on the Package tab.
 
-- **Name**, and the **places** where it is offered. If you choose no place, it is offered everywhere.
+- **Name**, and **Offered at**: the places where it is offered. If you choose no place, it is offered everywhere.
 - **Day 1 paragraph**: a label and text added to day 1. Autumn uses this.
-- **Swap**: puts one middle day in place of another day. Example: Basho instead of Deosai.
+- **Swap a middle day**: choose the **Day to swap in** and the **Day it replaces**. Example: Basho instead of Deosai.
 - **Rest days**: makes about a third of the middle days free days. Relaxed pace uses this.
-- **Badge**, **intro**, and up to 10 **not included** lines for the document.
+- **Header badge**, **Opening paragraph**, and up to 10 **not included** lines for the document.
 
 ![The Package options tab](/help/08-package-options.png)
 
@@ -287,12 +312,14 @@ The tabs under **Rates and quotes** hold the numbers for every quote. When you s
 |---|---|---|
 | Hotels | For each place, start city (or Air) and grade: the twin rate, the 3-share rate and the hotel name | The hotel line. A room with 3 guests uses the 3-share rate. |
 | Vehicles | For each vehicle and place: rent per day, fuel per day, toll and seats. Each row can be on or off. | The vehicle line, and how many vehicles a group needs |
-| Jeep lines | A jeep cost for a place, by road or air, for each group of up to 6 people | A jeep line on quotes for that place |
+| Jeep lines | A jeep cost for a place, by road, by air or both, for each group of up to 6 people. Each line can be on or off. | A jeep line on quotes for that place |
 | Air extras | Islamabad ticket, welcome pack, entry, infant extra, sticker | The air ticket line and the air extra lines |
-| Start cities | The air extra for Lahore and Karachi. Which cities have road trips. The long-route extra: after how many days, and how much per vehicle per day. | Tickets from that city, and long road trips from Lahore |
+| Start cities | For each city: **Road trips** and **Air trips** switches, the air extra, and the long-route extra (after how many days, and how much per vehicle per day) | Which cities a trip can start from, tickets from that city, and long road trips from Lahore |
 | Profit margin | The saved margin, as a whole percent | Every guest quote, and the first margin on an office quote |
 | Pricing rules | Tour guide per day, arrival breakfast, child and infant air fares, people per room, and Dinner and Lunch rates for each grade | The guide, breakfast, meal and ticket lines, and the number of rooms |
 | Day plans, Package options, Fixed sections | The text of the package | The package document (see Setting up packages) |
+
+To add a new rate, click **Add rate** on the **Hotels** or **Vehicles** tab. To add a new place, click **Add rate** on the **Hotels** tab, type the new name in **Place**, and add its first hotel rate. Then add its vehicle rates on the **Vehicles** tab. To rename a place, click **Rename a place**. The new name is used on every hotel rate, vehicle rate and jeep line of that place, in one save. To add a city that trips start from, click **Add start city** on the **Start cities** tab.
 
 Only the Owner can delete a price row. It is better to turn a hotel or vehicle row off. Then it is not offered, but it stays in the office.
 
@@ -329,6 +356,8 @@ Some lines are added only when needed:
 - **Long-route extra**: for a long road trip from Lahore. It adds an amount per vehicle for each day after a set number of days.
 - **Rooms**: people who need a seat ÷ people per room, rounded up. Only rooms with 3 guests use the 3-share rate.
 
+**Hotel only** uses the hotel rate of the place for the trip from Islamabad by road. If the place has no such rate, it uses the Air rate. Dinner is for each night. Lunch is for the number of nights plus one day.
+
 The package works out each hotel category in the same way. Then it rounds the total up to the next Rs 10,000. This is why the Deluxe package price for quote 3 is Rs 270,000, while the quote itself is Rs 262,200.
 
 > **اردو نوٹ:** کوٹ کی قیمت = تمام لائنوں کا جمع + منافع۔ اوپر سکردو کی دو مثالیں ہیں، ایک سڑک سے اور ایک ہوائی سفر سے۔ پیکج میں قیمت اگلے 10,000 تک بڑھا دی جاتی ہے، اس لیے پیکج کی قیمت کوٹ سے تھوڑی زیادہ ہو سکتی ہے۔
@@ -338,16 +367,16 @@ The package works out each hotel category in the same way. Then it rounds the to
 When a guest sends a form on the website, it comes to **Requests**. There are three kinds: **Contact**, **Custom trip** and **Booking**. A Booking comes from the **Book Now** button, which also opens WhatsApp for the guest. The Dashboard shows how many requests are new.
 
 1. Open **Requests**. Click a row to read the guest's details and message.
-2. Choose a status: **New**, **In progress** or **Closed**. Click **Save status**.
+2. Under **Status**, choose **New**, **In progress** or **Closed**. It saves at once.
 3. To price the trip, open **New quote** in a new browser tab. Build and save the quote. Then make the package.
 
 ![The Requests inbox](/help/11-requests.png)
 
 *Requests: All, New, In progress and Closed, with search and filters.*
 
-The Owner and Managers can change the status. Editors can read requests. Only the Owner can delete a request.
+The Owner and Managers can change the status. Editors can read requests. Only the Owner can delete a request, with **Delete request**. The office asks you to confirm first.
 
-> **اردو نوٹ:** ویب سائٹ سے آنے والی ہر انکوائری Requests میں آتی ہے۔ پڑھ کر اسٹیٹس بدلیں (New، In progress، Closed) اور Save status دبائیں۔ قیمت کے لیے نئی کوٹ بنا کر پیکج بنائیں۔ انکوائری صرف Owner مٹا سکتا ہے۔
+> **اردو نوٹ:** ویب سائٹ سے آنے والی ہر انکوائری Requests میں آتی ہے۔ پڑھ کر Status میں New، In progress یا Closed چنیں، یہ فوراً محفوظ ہو جاتا ہے۔ قیمت کے لیے نئی کوٹ بنا کر پیکج بنائیں۔ انکوائری صرف Owner مٹا سکتا ہے۔
 
 ## Website content
 
@@ -375,9 +404,9 @@ Managers cannot upload or delete tours.
 
 Only the Owner uses these screens. They are under **Admin** in the menu.
 
-- **Users.** To add a person, go to **Create a login**. Type their name, email and a password, choose a role, and click **Create login**. To change a role, choose the new role and click **Save role**. To delete a login, click **Remove**. The Owner cannot remove their own login. Give each person their own login. Do not share logins.
-- **Roles.** Add a role and give it a name. Then tick what it can do: read requests, change the status of a request, edit website content, delete a tour, edit rates and quotes. Some things only the Owner can do: logins, roles, backups, deleting a price row and deleting a guest request.
-- **Backups.** Make a backup of the whole office and download it. Keep the file in a safe place, because it has logins and guest details.
+- **Users.** To add a person, click **Create login**. Type their email and a password, choose a role, and click **Create login** again. The person can add their own name under **Settings**. To change a role, choose the new role in the list. Then click the button that appears, such as **Make Manager**. To delete a login, click **Remove**, then **Remove login**. The Owner cannot remove their own login. Give each person their own login. Do not share logins.
+- **Roles.** Click **Add role** and type a name. Then tick what it can do: read requests, change the status of a request, edit website content, delete a tour, edit rates and quotes. Use **Edit** to change a role, or **Delete** to remove one. A change works on the next page each person opens. They do not need to sign out. Some things only the Owner can do: logins, roles, backups, deleting a price row and deleting a guest request.
+- **Backups.** Click **Back up now** to make a backup of the whole office. A backup also runs every night. The newest 30 are kept. Click **Download** on a row to save the file. Keep the file in a safe place, because it has logins and guest details. A backup is restored by the Softbuilds team, on a copy first and never on the live office.
 - **Activity.** The office records every save, with the person and the time. Screens show it like this: "Last saved 2 minutes ago by …". The Dashboard shows the latest changes.
 
 ![The Users page](/help/12-users.png)

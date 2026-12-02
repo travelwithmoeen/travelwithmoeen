@@ -853,6 +853,7 @@ async function assertOfficeRequests(savedIds: number[]) {
     await assertOfficeMedia(editorCookie, managerCookie, ownerCookie);
     await assertTourPlaceOffice(editorCookie, managerCookie, ownerCookie);
     await assertOfficeShellLinks(editorCookie, managerCookie, ownerCookie);
+    await assertMeadowRemoved(editorCookie, managerCookie, ownerCookie);
     await assertSessionRequestCount(ownerCookie);
     await assertProfitMargin(editorCookie, managerCookie);
     await assertQuoteEditsThroughRoutes(managerCookie);
@@ -4568,6 +4569,32 @@ async function assertOfficeShellLinks(editorCookie: string, managerCookie: strin
       throw new Error(`The ${role} office shows a prototype-only control.`);
     }
   }
+}
+
+// T-37i (T-69, BR-81): after sign-off row S-1, GET /meadow is gone: 404 with and without a session, no
+// page links to it, and no source file in app/, components/, or lib/ points at it. The prototype file
+// itself stays in docs/office-design/.
+async function assertMeadowRemoved(editorCookie: string, managerCookie: string, ownerCookie: string) {
+  for (const [who, cookie] of [["a guest", ""], ["an Editor", editorCookie], ["a Manager", managerCookie], ["an Owner", ownerCookie]] as const) {
+    for (const route of ["/meadow", "/meadow/", "/meadow.html"]) {
+      const response = await fetch(`${siteBase()}${route}`, { headers: cookie ? { cookie } : {} });
+      if (response.status !== 404) throw new Error(`GET ${route} for ${who} returned ${response.status}, not 404.`);
+    }
+  }
+  const pages: [string, string][] = [["/", ""], ["/calculator", ""], ["/tours", ""], ["/office/login", ""], ["/office", ownerCookie], ["/office/help", ownerCookie], ["/office/rates/quote", managerCookie], ["/office/requests", editorCookie]];
+  for (const [route, cookie] of pages) {
+    const page = await officeGet(route, cookie);
+    if (page.status !== 200) throw new Error(`${route} returned ${page.status} while checking for /meadow links.`);
+    if (/href="[^"]*\/meadow(["/?#.])/i.test(page.text)) throw new Error(`${route} links to /meadow.`);
+  }
+  const found = await new Promise<string>((resolve) => {
+    const child = spawn("grep", ["-rIl", "--exclude=meadow.css", "-E", "[\"'`(]/meadow([\"'`/?#)]|\\.html)", "app", "components", "lib", "data", "next.config.ts"], { cwd: process.cwd() });
+    let output = "";
+    child.stdout.on("data", (chunk) => (output += chunk));
+    child.on("close", () => resolve(output.trim()));
+  });
+  if (found) throw new Error(`A source file still points at /meadow: ${found}.`);
+  if (!existsSync(path.join(process.cwd(), "docs", "office-design", "meadow.html"))) throw new Error("The Meadow prototype file was removed from docs/office-design/. It must stay.");
 }
 
 function assertBookNowOpensOnClick() {
