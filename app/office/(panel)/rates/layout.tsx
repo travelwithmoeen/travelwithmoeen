@@ -12,10 +12,17 @@ export default function RatesLayout({ children }: { children: React.ReactNode })
         title="Rates and quotes"
         description="Prices behind every guest quote. A saved change applies to new quotes at once."
         actions={
-          <Link className={buttonClass()} href="/office/rates/quote">
-            <Icon name="calc" />
-            New quote
-          </Link>
+          <>
+            {/* T-79 (BR-149): the live prices as an Excel file. The route refuses a role without the rates permission. */}
+            <a className={buttonClass()} href="/api/office/rates/export">
+              <Icon name="download" />
+              Download prices (Excel)
+            </a>
+            <Link className={buttonClass()} href="/office/rates/quote">
+              <Icon name="calc" />
+              New quote
+            </Link>
+          </>
         }
       />
       <RatesTabs />

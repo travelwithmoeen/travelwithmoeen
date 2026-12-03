@@ -18,6 +18,7 @@
 - With no guide price set, every quote is priced exactly as before.
 - New: each stop in **Day plans** can have an **Entry ticket**, in rupees for each adult and each child. A quote adds the tickets of the stops on its days as an **Entry tickets** line, by road or by air. On an air quote, the old **Entry** amount is then left out, and the infant extra stays. The package document lists the stops with a ticket under **Services included**. See **Day plans** under **Setting up packages**.
 - With no ticket on any stop, every quote is priced exactly as before.
+- New: **Download prices (Excel)** at the top of **Rates and quotes**. It gives an Excel file of the live prices, one sheet for each price table. The Owner and the Manager can download it. See **Downloading the prices**.
 
 ### 3 December 2026
 
@@ -423,6 +424,14 @@ Each rate place can have its own guide price for a day. On the **Guide prices** 
 A quote with a guide adds the guide price for each day of the trip. A place with a price uses it, and the guide line shows, for example, "3,000 a day (Islamabad guide price) × 5 days". A place with no price uses the **Tour guide, per day** on the **Pricing rules** tab, as before. To go back to the pricing rule, clear the box and click **Save**. Renaming a place keeps its guide price. A new price applies to the next quote. A saved quote keeps its total. Only the Owner and the Manager can change guide prices.
 
 > **اردو نوٹ:** Guide prices ٹیب میں ہر اس جگہ کی گائیڈ کی اپنی قیمت فی دن لکھی جا سکتی ہے جس کے ریٹس موجود ہیں۔ قیمت خالی ہو تو Pricing rules کی Tour guide per day والی قیمت چلتی ہے۔ گائیڈ والی کوٹ میں ہر دن کی یہی قیمت لگتی ہے، اور جگہ کا نام بدلنے سے اس کی قیمت نہیں جاتی۔ قیمت بدلنے کا اختیار صرف Owner اور Manager کو ہے۔
+
+### Downloading the prices
+
+Click **Download prices (Excel)** at the top of **Rates and quotes** to get the live prices as an Excel file named like twm-live-prices-2026-12-04.xlsx. It has one sheet for each table: Hotel rates, Vehicle rates, Jeep lines, Air items, Start cities, Pricing rules, Meal rates, Profit margin, Season plans, Vehicle fuel, Routes, Guide prices and Air fares by place. Each sheet has a header row with the column names, then one row for each row in the office. Entry ticket prices stay on **Day plans** and are not in the file.
+
+The file is for reading and sharing. Changing it does not change a price, and it cannot be loaded back. Each download is recorded in the activity list. Only the Owner and the Manager can download it.
+
+> **اردو نوٹ:** Rates and quotes کے اوپر Download prices (Excel) پر کلک کریں تو موجودہ ریٹس کی ایکسل فائل ملتی ہے، ہر ٹیبل کی الگ شیٹ کے ساتھ۔ ٹکٹ کی قیمتیں اس میں نہیں ہیں، وہ Day plans میں رہتی ہیں۔ فائل صرف دیکھنے کے لیے ہے، اسے بدلنے سے ریٹ نہیں بدلتے۔ ہر ڈاؤن لوڈ ایکٹیویٹی میں لکھا جاتا ہے، اور یہ صرف Owner اور Manager کر سکتے ہیں۔
 
 ## Where a price comes from
 
