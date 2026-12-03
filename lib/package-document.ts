@@ -1,5 +1,5 @@
 import type { PackageDocument } from "@/lib/office/quote-package";
-import { dayHours, hoursText, type PackageSection, type SectionRow } from "@/lib/package";
+import { dayHours, hoursText, styleLabel, type PackageSection, type SectionRow } from "@/lib/package";
 
 // T-61 (design section 15): the package document as one HTML page with inline styles, in the order
 // of the sample package: header, At a Glance, Day-by-Day, Package Category & Pricing, Services, the
@@ -177,6 +177,8 @@ export function renderPackageHtml(doc: PackageDocument, { origin, forWord = fals
   const badge = doc.badge
     ? `<div style="color:#fde7c8;font-weight:bold;letter-spacing:2px;text-transform:uppercase;font-size:14px;">${escapeHtml(doc.badge)}</div>`
     : "";
+  // T-71 (BR-135): the trip style, worded as on the tour pages.
+  const style = doc.style ? `<div style="color:#fde7c8;margin-top:2px;">${escapeHtml(styleLabel(doc.style))}</div>` : "";
   const intro = doc.intro ? `<p style="color:${MUTED};margin:14px 0 0;font-size:15px;">${escapeHtml(doc.intro)}</p>` : "";
   const word = forWord ? ` xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"` : "";
   const printScript = print ? `<script>window.addEventListener("load", function () { window.print(); });</script>` : "";
@@ -199,6 +201,7 @@ export function renderPackageHtml(doc: PackageDocument, { origin, forWord = fals
 ${badge}
 <h1 style="${SERIF}font-size:28px;margin:6px 0 4px;color:#ffffff;">${escapeHtml(doc.title)}</h1>
 <div style="color:#fde7c8;">${escapeHtml(doc.route)}</div>
+${style}
 </div>
 ${pictures(doc.pictures, origin, forWord)}
 ${intro}

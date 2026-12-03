@@ -15,7 +15,7 @@ import { authenticate } from "../lib/auth/authenticate";
 import { createUserAs, removeUserAs } from "../lib/office/users";
 import { officeMediaPath } from "../lib/office/media";
 import { BACKUP_TABLES, readBackupFile, type BackupFile } from "../lib/office/backup";
-import { dayFlags, dayHours, FREE_DAY_LABEL, FREE_DAY_TEXT, freeDayTitle, hotelLine, hoursText, isHalfHour, nightPricePlaces, nightsByOvernight, optionsFor, packageDays, packageExtras, packageMinimumDays, packagePrice, restDayCount, type DayPlanRow, type PackageOption } from "../lib/package";
+import { comfortWarnings, dayFlags, dayHours, FREE_DAY_LABEL, FREE_DAY_TEXT, freeDayTitle, hotelLine, hoursText, isHalfHour, isTripStyle, styleLabel, TRIP_STYLES, nightPricePlaces, nightsByOvernight, optionsFor, packageDays, packageExtras, packageMinimumDays, packagePrice, restDayCount, type DayPlanRow, type PackageOption } from "../lib/package";
 import { loadHelpManual, readHelpManual } from "../lib/help";
 import { renderPackageHtml } from "../lib/package-document";
 import { buildQuote, quoteOptions, type QuoteInput } from "../lib/quote";
@@ -862,6 +862,7 @@ async function assertOfficeRequests(savedIds: number[]) {
     await assertStartCities(editorCookie, managerCookie);
     await assertDayPlans(editorCookie, managerCookie);
     await assertStopsAndHours(editorCookie, managerCookie);
+    await assertTripStyles(editorCookie, managerCookie, ownerCookie);
     await assertPackageOptions(editorCookie, managerCookie);
     await assertPackageSections(editorCookie, managerCookie);
     assertPackagePriceRules();
@@ -2347,6 +2348,7 @@ function assertPackagePriceRules() {
     {
       title: `<script>alert("x")</script>`,
       badge: null,
+      style: null,
       intro: null,
       route: "a",
       routeOptions: null,
@@ -4391,6 +4393,217 @@ async function assertStopsAndHours(editorCookie: string, managerCookie: string) 
     if (added.length > 0) await db.delete(dayPlans).where(inArray(dayPlans.id, added));
     await db.delete(hotelRates).where(inArray(hotelRates.place, [testPlace, renamedPlace]));
     await db.update(pricingRules).set({ comfortHours: rules.comfortHours });
+  }
+}
+
+// T-71 (BR-135): the trip style rules, without the database.
+function assertStyleRules() {
+  if (TRIP_STYLES.join(",") !== "Comfort,Luxury,Adventure,Exploration") throw new Error("The four trip styles are not Comfort, Luxury, Adventure, and Exploration.");
+  for (const bad of ["", "comfort", "Fancy", "Comfort ", null, undefined, 3]) if (isTripStyle(bad)) throw new Error(`${JSON.stringify(bad)} was taken for a trip style.`);
+  if (styleLabel("Adventure") !== "Style: Adventure") throw new Error("The style label is not 'Style: Adventure'.");
+  const days = [{ day: 2, hours: 7.5, long: false }, { day: 3, hours: 10, long: true }, { day: 5, hours: 8.5, long: true }];
+  const warnings = comfortWarnings("Comfort", days, 8);
+  if (warnings.join(" | ") !== "Day 3 is about 10 hours, over the 8 hour comfort limit. | Day 5 is about 8.5 hours, over the 8 hour comfort limit.") throw new Error(`The Comfort warnings are ${JSON.stringify(warnings)}.`);
+  for (const other of [null, "Luxury", "Adventure", "Exploration"] as const) if (comfortWarnings(other, days, 8).length !== 0) throw new Error(`${other} has a Comfort warning.`);
+  if (comfortWarnings("Comfort", [{ day: 1, hours: 8, long: false }], 8).length !== 0) throw new Error("A day at the limit has a warning.");
+}
+
+type StyleReply = { ok?: boolean; error?: string; href?: string };
+
+// T-71: trip styles on tours and packages, through the routes and the public pages, and the drive hours check.
+async function assertTripStyles(editorCookie: string, managerCookie: string, ownerCookie: string) {
+  assertStyleRules();
+  const stamp = Date.now();
+  const rows = await db.select().from(tours);
+  const [sample] = rows;
+  const shipped = rows.flatMap((tour) => [tour.image, ...tour.galleryImages]).find((item) => item.startsWith("/images/") && existsSync(shippedFile(item)));
+  if (!sample || !shipped) throw new Error("The style check needs a tour and a shipped picture.");
+  const styledId = `t71-styled-${stamp}`;
+  const plainId = `t71-plain-${stamp}`;
+  const styledName = `T71 Styled Tour ${stamp}`;
+  const plainName = `T71 Plain Tour ${stamp}`;
+  const insertTour = (id: string, name: string) =>
+    db.insert(tours).values({ id, name, location: sample.location, region: sample.region, duration: 1, description: "T71 style check.", image: shipped, pdf: "", code: id, galleryImages: [shipped], categories: sample.categories, packageTypes: sample.packageTypes, transport: sample.transport, basePrice: 0, packages: [], included: [], notIncluded: [], featured: false, priceSource: "website" });
+  await insertTour(styledId, styledName);
+  await insertTour(plainId, plainName);
+  const tourOf = async (id: string) => (await db.select().from(tours).where(eq(tours.id, id)))[0];
+  const place = "Skardu Valley";
+  const dayBefore = (await db.select({ id: dayPlans.id }).from(dayPlans)).map((row) => row.id);
+  const [rules] = await db.select().from(pricingRules).limit(1);
+  const comfortBefore = rules?.comfortHours ?? 8;
+  const made: number[] = [];
+  const created: string[] = [];
+  const lastActivity = async () => (await db.select().from(activity).orderBy(desc(activity.id)).limit(1))[0];
+  // A good save writes one activity row. A refused save changes nothing and writes none.
+  const tourSave = async (cookie: string, style: string | null, status: number, what: string, error?: string, id = styledId) => {
+    const form = tourForm((await tourOf(id))!);
+    if (style !== null) form.set("style", style);
+    const before = JSON.stringify(await tourOf(id));
+    const rowsBefore = await activityCount();
+    const result = await officePost("/api/office/tours", form, cookie);
+    if (result.status !== status) throw new Error(`${what} returned ${result.status}, not ${status}: ${result.body.error ?? ""}`);
+    if (error && result.body.error !== error) throw new Error(`${what} said "${result.body.error ?? ""}", not "${error}".`);
+    const written = (await activityCount()) - rowsBefore;
+    if (written !== (status === 200 ? 1 : 0)) throw new Error(`${what} wrote ${written} activity rows.`);
+    if (status !== 200 && JSON.stringify(await tourOf(id)) !== before) throw new Error(`${what} changed the tour.`);
+  };
+  const html = async (path: string) => (await (await fetch(`${siteBase()}${path}`)).text()).replace(/<!-- -->/g, "");
+
+  try {
+    // BR-135: the Owner and the Editor set the style in the tour editor. A Manager is refused on the server.
+    const styleError = "Choose a trip style: Comfort, Luxury, Adventure, Exploration, or none.";
+    await tourSave(editorCookie, "Adventure", 200, "An Editor setting Adventure");
+    if ((await tourOf(styledId))?.style !== "Adventure") throw new Error("Adventure was not stored.");
+    const saved = await lastActivity();
+    if (saved?.kind !== "tour" || saved.recordId !== styledId || saved.text !== `Saved tour ${styledName}`) throw new Error(`The tour save activity row is ${JSON.stringify(saved)}.`);
+    await tourSave(managerCookie, "Comfort", 403, "A Manager setting Comfort");
+    for (const bad of ["Fancy", "adventure", "Adventure ", "Style: Comfort"]) await tourSave(editorCookie, bad, 400, `A tour style of "${bad}"`, styleError);
+    await tourSave(editorCookie, null, 200, "A tour save that sends no style");
+    if ((await tourOf(styledId))?.style !== "Adventure") throw new Error("A save with no style field changed the style.");
+    await tourSave(ownerCookie, "Comfort", 200, "An Owner setting Comfort");
+    if ((await tourOf(styledId))?.style !== "Comfort") throw new Error("An Owner could not set Comfort.");
+    await tourSave(editorCookie, "Adventure", 200, "Setting Adventure again");
+    await tourSave(editorCookie, "", 200, "Clearing the style");
+    if ((await tourOf(styledId))?.style !== null) throw new Error("A blank style did not clear it.");
+    await tourSave(editorCookie, "Adventure", 200, "Setting Adventure for the public pages");
+    // A new tour can have a style too, and a bad one is refused.
+    const newForm = (style: string) => {
+      const form = newTourForm("T71 Valley", {});
+      form.set("name", `T71 New Tour ${stamp}`);
+      form.set("image", shipped);
+      form.set("style", style);
+      return form;
+    };
+    const refusedNew = await officePost("/api/office/tours/create", newForm("Fancy"), editorCookie);
+    if (refusedNew.status !== 400 || refusedNew.body.error !== styleError) throw new Error(`A new tour with a bad style returned ${refusedNew.status}.`);
+    const managerNew = await officePost("/api/office/tours/create", newForm("Exploration"), managerCookie);
+    if (managerNew.status !== 403) throw new Error(`A Manager's new tour returned ${managerNew.status}.`);
+    const okNew = await officePost("/api/office/tours/create", newForm("Exploration"), editorCookie);
+    if (okNew.status !== 200) throw new Error(`A new tour with a style returned ${okNew.status}: ${okNew.body.error ?? ""}`);
+    const [newTour] = await db.select().from(tours).where(eq(tours.name, `T71 New Tour ${stamp}`));
+    if (!newTour || newTour.style !== "Exploration") throw new Error("A new tour did not keep its style.");
+    created.push(newTour.id);
+    // The editor shows the saved style.
+    const editor = (await officePage(`/office/tours/${styledId}`, editorCookie)).html.replace(/<!-- -->/g, "");
+    const selectedOption = (page: string, value: string) => new RegExp(`<option[^>]*value="${value}"[^>]*selected|<option[^>]*selected[^>]*value="${value}"`).test(page);
+    if (!editor.includes('id="tour-style"') || !selectedOption(editor, "Adventure")) throw new Error("The tour editor does not show the saved style in a Trip style select.");
+
+    // Public pages: the tour page and the tours list show it as "Style: Adventure". A tour with no style shows nothing.
+    const content = (await (await fetch(`${siteBase()}/api/content/tours`)).json()) as { tours: { id: string; style?: string | null }[] };
+    if (content.tours.find((tour) => tour.id === styledId)?.style !== "Adventure" || content.tours.find((tour) => tour.id === plainId)?.style !== null) throw new Error("The tours content does not carry the style.");
+    const styledPage = await html(`/tours/${styledId}`);
+    const plainPage = await html(`/tours/${plainId}`);
+    if (!styledPage.includes("Style: Adventure") || plainPage.includes("Style:")) throw new Error("The tour page does not show Style: Adventure for the styled tour only.");
+    // The page also carries every tour in its data, so the cards are read by their titles.
+    const cardTitles = (page: string) => [...page.matchAll(/<h3 class="line-clamp-2[^"]*">([^<]*)<\/h3>/g)].map((match) => match[1]);
+    const adventure = await html("/tours?style=Adventure");
+    const adventureTitles = cardTitles(adventure);
+    if (!adventureTitles.includes(styledName) || adventureTitles.includes(plainName) || !adventure.includes("Style: Adventure")) throw new Error(`/tours?style=Adventure lists ${JSON.stringify(adventureTitles)}, not only the tour with that style.`);
+    const comfortTitles = cardTitles(await html("/tours?style=Comfort"));
+    if (comfortTitles.includes(styledName) || comfortTitles.includes(plainName)) throw new Error("/tours?style=Comfort lists a tour that is not Comfort.");
+    if ((await fetch(`${siteBase()}/tours?style=Fancy`)).status !== 200) throw new Error("An unknown style in the address broke the tours page.");
+
+    // Packages: the style saves with the package choices, and the document shows it. A day plan set for Skardu Valley by road.
+    const saves = async (form: FormData, cookie: string, status: number, what: string) => {
+      const result = await officePost("/api/office/day-plans", form, cookie);
+      if (result.status !== status) throw new Error(`${what} returned ${result.status}, not ${status}: ${result.body.error ?? ""}`);
+    };
+    const dayAdd = (part: string, title: string, driveHours: number) => dayForm({ action: "add", place, part, title, overnight: "Skardu", driveHours }, [["Morning", `${title}.`]]);
+    const middleTitle = `T71 Long middle ${stamp}`;
+    await saves(dayAdd("out_road", `T71 Out ${stamp}`, 4), managerCookie, 200, "The way out day");
+    await saves(dayAdd("back_road", `T71 Back ${stamp}`, 5), managerCookie, 200, "The way back day");
+    await saves(dayAdd("middle", middleTitle, 3), managerCookie, 200, "The middle day");
+    const [middle] = await db.select().from(dayPlans).where(eq(dayPlans.title, middleTitle));
+    await saves(formOf({ action: "stop_add", dayId: middle.id, name: "Long drive stop", hours: 7 }), managerCookie, 200, "The 7 hour stop");
+    const tripDays = (await db.select({ part: dayPlans.part }).from(dayPlans).where(eq(dayPlans.place, place))).filter((row) => ["out_road", "middle", "back_road"].includes(row.part)).length;
+    const savedQuote = await officePost("/api/office/rates", formOf({ kind: "quote", place, startCity: "Islamabad", mode: "road", days: String(tripDays), adults: "2", children: "0", lapInfants: "0", seatInfants: "0", grade: "Deluxe", vehicle: "Gli Car", seasonPercent: "20" }), managerCookie);
+    if (savedQuote.status !== 200 || !(savedQuote.body as StyleReply).href) throw new Error(`The style quote save was refused: ${savedQuote.body.error ?? savedQuote.status}.`);
+    const quoteId = Number(((savedQuote.body as StyleReply).href ?? "").split("/").at(-1));
+    made.push(quoteId);
+    const packageSave = async (cookie: string, values: Record<string, string>, status: number, what: string, error?: string) => {
+      const before = JSON.stringify(await db.select().from(quotePackages).where(eq(quotePackages.quoteId, quoteId)));
+      const rowsBefore = await activityCount();
+      const result = await officePost(`/api/office/quotes/${quoteId}/package`, formOf({ title: "T71 package", ...values }), cookie);
+      if (result.status !== status) throw new Error(`${what} returned ${result.status}, not ${status}: ${result.body.error ?? ""}`);
+      if (error && result.body.error !== error) throw new Error(`${what} said "${result.body.error ?? ""}", not "${error}".`);
+      const written = (await activityCount()) - rowsBefore;
+      if (written !== (status === 200 ? 1 : 0)) throw new Error(`${what} wrote ${written} activity rows.`);
+      if (status !== 200 && JSON.stringify(await db.select().from(quotePackages).where(eq(quotePackages.quoteId, quoteId))) !== before) throw new Error(`${what} changed the package.`);
+    };
+    const packageStyle = async () => (await db.select().from(quotePackages).where(eq(quotePackages.quoteId, quoteId)))[0]?.style;
+    const documentOf = async () => (await (await fetch(`${siteBase()}/api/office/quotes/${quoteId}/package`, { headers: { cookie: managerCookie } })).text()).replace(/<!-- -->/g, "");
+    const tabOf = async () => (await officePage(`/office/rates/quotes/${quoteId}?tab=package`, managerCookie)).html.replace(/<!-- -->/g, "");
+    await packageSave(managerCookie, {}, 200, "A first package save with no style");
+    if ((await packageStyle()) !== null) throw new Error("A package with no style has one.");
+    const plainDocument = await documentOf();
+    if (plainDocument.includes("Style:")) throw new Error("A package with no style shows one.");
+    await packageSave(editorCookie, { style: "Comfort" }, 403, "An Editor's package style");
+    await packageSave(managerCookie, { style: "Fancy" }, 400, "A package style of Fancy", styleError);
+    await packageSave(managerCookie, { style: "comfort" }, 400, "A package style of comfort", styleError);
+    await packageSave(managerCookie, { style: "Comfort" }, 200, "Setting the package style to Comfort");
+    if ((await packageStyle()) !== "Comfort") throw new Error("The package style Comfort was not stored.");
+    await packageSave(managerCookie, {}, 200, "A package save that sends no style");
+    if ((await packageStyle()) !== "Comfort") throw new Error("A package save with no style field changed the style.");
+
+    // The document shows the style the same way, and nothing else about it changes: the style never changes a price.
+    const comfortDocument = await documentOf();
+    const styleLine = '<div style="color:#fde7c8;margin-top:2px;">Style: Comfort</div>';
+    if (!comfortDocument.includes(styleLine)) throw new Error("The package document does not show Style: Comfort.");
+    if (comfortDocument.replace(styleLine, "") !== plainDocument) throw new Error("The style changed more of the package document than its own line.");
+    const document = await documentOf();
+    if (!document.includes("Style: Comfort")) throw new Error("The document lost the style.");
+
+    // With Comfort, each day over the comfort limit is named, from dayHours and the comfort limit. Day by day: the middle day is 10 hours.
+    const notes = (await (await fetch(`${siteBase()}/api/office/quotes/${quoteId}`, { headers: { cookie: managerCookie } })).json()) as { dayNotes?: { day: number; title: string; hours: number; long: boolean }[] };
+    const note = notes.dayNotes?.find((row) => row.title === middleTitle);
+    if (!note || note.hours !== 10 || !note.long) throw new Error(`The middle day shows as ${JSON.stringify(note)}.`);
+    const warning = `Day ${note.day} is about 10 hours, over the 8 hour comfort limit.`;
+    let tab = await tabOf();
+    if (!tab.includes(warning) || !tab.includes('id="package-style"') || !selectedOption(tab, "Comfort")) throw new Error("The Package tab does not show Comfort and name the long day.");
+    await packageSave(managerCookie, { style: "Luxury" }, 200, "Setting the package style to Luxury");
+    tab = await tabOf();
+    if (tab.includes("over the 8 hour comfort limit")) throw new Error("A Luxury package has a Comfort warning.");
+    await packageSave(managerCookie, { style: "Comfort" }, 200, "Setting the package style to Comfort again");
+    const setComfort = (value: string) => officePost("/api/office/rates", rulesForm({ guidePerDay: rules!.guidePerDay, breakfastPerPerson: rules!.breakfastPerPerson, childFarePercent: rules!.childFarePercent, lapInfantFare: rules!.lapInfantFare, seatInfantFare: rules!.seatInfantFare, peoplePerRoom: rules!.peoplePerRoom, comfortHours: value }), managerCookie);
+    if ((await setComfort("10")).status !== 200) throw new Error("The comfort limit could not be set to 10.");
+    if ((await tabOf()).includes(warning)) throw new Error("At a comfort limit of 10, a 10 hour day still has a warning.");
+    if ((await setComfort("7")).status !== 200) throw new Error("The comfort limit could not be set to 7.");
+    if (!(await tabOf()).includes(`Day ${note.day} is about 10 hours, over the 7 hour comfort limit.`)) throw new Error("At a comfort limit of 7, the warning does not use 7.");
+    await setComfort(String(comfortBefore));
+    await packageSave(managerCookie, { style: "" }, 200, "Clearing the package style");
+    if ((await packageStyle()) !== null) throw new Error("A blank package style did not clear it.");
+    await packageSave(managerCookie, { style: "Exploration" }, 200, "Setting the package style for the backup");
+
+    // A backup with the styles restores into a copy, with every style as it was.
+    const file = await readBackupFile();
+    if (!file.tables.tours.some((row) => row.style === "Adventure") || !file.tables.quote_packages.some((row) => row.style === "Exploration")) throw new Error("The backup does not hold the styles.");
+    await assertBackupRestoresIntoCopy(file);
+
+    // The database check on the drive hours, the same as the stop hours: 0 to 16, in half hours.
+    const refusedDrive = async (value: number) => {
+      try {
+        await db.insert(dayPlans).values({ place, part: "middle", position: 99, title: `T71 drive ${value} ${stamp}`, overnight: "Skardu", driveHours: value });
+      } catch (error) {
+        const text = String((error as { cause?: { message?: string } }).cause?.message ?? (error as Error).message);
+        if (!text.includes("day_plans_drive_hours_check")) throw new Error(`Drive hours of ${value} were refused for another reason: ${text}`);
+        return;
+      }
+      throw new Error(`The database stored drive hours of ${value}.`);
+    };
+    for (const bad of [0.3, -1, 16.5, 17, 4.7]) await refusedDrive(bad);
+    for (const good of [0, 0.5, 16]) await db.insert(dayPlans).values({ place, part: "middle", position: 98, title: `T71 drive ok ${good} ${stamp}`, overnight: "Skardu", driveHours: good });
+    try {
+      await db.update(dayPlans).set({ driveHours: 7.7 }).where(eq(dayPlans.id, middle.id));
+      throw new Error("The database stored drive hours of 7.7 on an existing day.");
+    } catch (error) {
+      if (!String((error as { cause?: { message?: string } }).cause?.message ?? (error as Error).message).includes("day_plans_drive_hours_check")) throw error;
+    }
+  } finally {
+    if (made.length > 0) await db.delete(quotes).where(inArray(quotes.id, made));
+    const added = (await db.select({ id: dayPlans.id }).from(dayPlans)).map((row) => row.id).filter((id) => !dayBefore.includes(id));
+    if (added.length > 0) await db.delete(dayPlans).where(inArray(dayPlans.id, added));
+    await db.delete(tours).where(inArray(tours.id, [styledId, plainId, ...created]));
+    await db.update(pricingRules).set({ comfortHours: comfortBefore });
   }
 }
 

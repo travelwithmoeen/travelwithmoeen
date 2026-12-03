@@ -8,6 +8,7 @@ import { createUserAs, changeRoleAs, removeUserAs } from "@/lib/office/users";
 import { checkUploadedFile, deleteOfficeFiles, type UploadKind } from "@/lib/office/media";
 import { savePriceFromKind } from "@/lib/office/rates";
 import { readRecordId } from "@/lib/office/record-id";
+import { isTripStyle, TRIP_STYLES, type TripStyle } from "@/lib/package";
 import {
   deletePhotoAs,
   deleteReviewAs,
@@ -181,6 +182,13 @@ async function tourBodyFromForm(actor: SessionUser, formData: FormData, stored: 
   } catch {
     return { ok: false, error: "The day plan could not be read." };
   }
+  // T-71 (BR-135): the trip style. A form that does not send it keeps the stored style. A blank is None. Any other
+  // value that is not one of the four is refused with 400.
+  const styleValue = formData.get("style");
+  if (styleValue !== null && String(styleValue) !== "" && !isTripStyle(String(styleValue))) {
+    return { ok: false, error: `Choose a trip style: ${TRIP_STYLES.join(", ")}, or none.` };
+  }
+  const style = styleValue === null ? undefined : String(styleValue) === "" ? null : (String(styleValue) as TripStyle);
   const placeSlugs = formData.get("placeSet") === "1" ? stringList(formData, "placeSlug") : undefined;
   return {
     name: String(formData.get("name") ?? ""),
@@ -197,6 +205,7 @@ async function tourBodyFromForm(actor: SessionUser, formData: FormData, stored: 
     included: lines(String(formData.get("included") ?? "")),
     notIncluded: lines(String(formData.get("notIncluded") ?? "")),
     featured: formData.get("featured") === "on",
+    style,
     itinerary,
     placeSlugs,
   };

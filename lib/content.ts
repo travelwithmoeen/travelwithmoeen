@@ -6,6 +6,7 @@ import type { Destination } from "@/data/destinations";
 import type { GalleryImage } from "@/data/gallery";
 import type { Testimonial } from "@/data/testimonials";
 import type { Tour, TourDay, TourRegion, TransportType } from "@/data/tours";
+import { isTripStyle } from "@/lib/package";
 import { buildQuote, GUEST_GRADES, type RateCatalog } from "@/lib/quote";
 import { loadCatalog } from "@/lib/rates";
 import type { HomeSlide, SiteSettings } from "@/lib/content-types";
@@ -41,6 +42,7 @@ function toTour(
     couplePrice: row.basePrice,
     offers: [],
     places: linkedPlaces,
+    style: isTripStyle(row.style) ? row.style : null,
   };
 }
 
