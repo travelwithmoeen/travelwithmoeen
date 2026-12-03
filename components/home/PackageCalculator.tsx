@@ -218,6 +218,31 @@ export function PackageCalculator({ tours }: { tours: Tour[] }) {
     seasonPercent?: number;
   } | null>(null);
 
+  // T-77: the guest's choices as a quote request. The price, the save, and the booking all start from this one
+  // object, and the builder keeps the code of the choices it saved, so an unchanged request is not saved twice.
+  const quoteBody = useMemo(
+    () => ({
+      hotelChoice,
+      nights,
+      place: selectedDestination,
+      startCity: departure,
+      mode: transportMode === "By Air" ? "air" : "road",
+      days,
+      adults,
+      children,
+      lapInfants: infantLap,
+      seatInfants: infantOwnSeat,
+      grade: hotelCategory,
+      vehicle: vehicleType,
+      share: roomType,
+      roomCount: totalSeatsNeeded > 0 ? Math.ceil(totalSeatsNeeded / (roomType === "twin" ? 2 : 3)) : undefined,
+      guide: transport && (selectedAddOns.includes("guide") || guideRequired),
+      meals: withHotel && (selectedAddOns.includes("meal") || selectedAddOns.includes("meals")),
+      ...(travelDate ? { travelDate } : {}),
+    }),
+    [hotelChoice, nights, transport, withHotel, transportMode, selectedDestination, hotelCategory, vehicleType, days, departure, adults, children, infantLap, infantOwnSeat, selectedAddOns, guideRequired, roomType, totalSeatsNeeded, travelDate],
+  );
+
   useEffect(() => {
     if (!selectedDestination) return;
     let active = true;
@@ -226,27 +251,7 @@ export function PackageCalculator({ tours }: { tours: Tour[] }) {
         method: "POST",
         headers: { "content-type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({
-          hotelChoice,
-          nights,
-          place: selectedDestination,
-          startCity: departure,
-          mode: transportMode === "By Air" ? "air" : "road",
-          days,
-          adults,
-          children,
-          lapInfants: infantLap,
-          seatInfants: infantOwnSeat,
-          grade: hotelCategory,
-          vehicle: vehicleType,
-          share: roomType,
-          roomCount: totalSeatsNeeded > 0
-            ? Math.ceil(totalSeatsNeeded / (roomType === "twin" ? 2 : 3))
-            : undefined,
-          guide: transport && (selectedAddOns.includes("guide") || guideRequired),
-          meals: withHotel && (selectedAddOns.includes("meal") || selectedAddOns.includes("meals")),
-          ...(travelDate ? { travelDate } : {}),
-        }),
+        body: JSON.stringify(quoteBody),
       })
         .then((response) => response.json())
         .then((body) => {
@@ -260,27 +265,7 @@ export function PackageCalculator({ tours }: { tours: Tour[] }) {
       active = false;
       clearTimeout(timer);
     };
-  }, [
-    hotelChoice,
-    nights,
-    transport,
-    withHotel,
-    transportMode,
-    selectedDestination,
-    hotelCategory,
-    vehicleType,
-    days,
-    departure,
-    adults,
-    children,
-    infantLap,
-    infantOwnSeat,
-    selectedAddOns,
-    guideRequired,
-    roomType,
-    totalSeatsNeeded,
-    travelDate,
-  ]);
+  }, [quoteBody, selectedDestination]);
 
   const matchingTours = useMemo(() => {
     return tours.filter((tour) => {
@@ -324,7 +309,20 @@ export function PackageCalculator({ tours }: { tours: Tour[] }) {
   // Get hotel name for the selected category and destination
   const hotelName = quote?.ok ? quote.hotelName : null;
 
+  // T-77 (BR-145): the builder keeps the code of the choices it saved. While the choices are unchanged, another
+  // press saves no new quote and no new booking, and only opens WhatsApp again.
+  const [kept, setKept] = useState<{ key: string; code: string | null } | null>(null);
+  const keptRef = useRef<{ key: string; code: string | null } | null>(null);
+  const pressing = useRef(false);
+  const requestKey = JSON.stringify(quoteBody);
+  const shownCode = kept && kept.key === requestKey ? kept.code : null;
+
   const handleWhatsAppClick = () => {
+    if (pressing.current) return;
+    // The tab opens in the click itself, so the browser does not block it. Its address is set when the saves
+    // finish, or after 3 seconds without the code line.
+    const tab = window.open("", "_blank");
+    const key = requestKey;
     const vehiclesNeededCount = quote?.vehicleCount || 1;
     // Only the details of the chosen hotel choice.
     const tripLines = [
@@ -341,7 +339,7 @@ export function PackageCalculator({ tours }: { tours: Tour[] }) {
       .map((id) => optionalAddOns.find((a) => a.id === id)?.name)
       .filter(Boolean)
       .join(", ");
-    const message = `Hi, I'm interested in booking a tour with the following details:
+    const details = `Hi, I'm interested in booking a tour with the following details:
 
 ${tripLines.join("\n")}
 
@@ -361,10 +359,76 @@ ${
 }
 
 Please confirm availability and provide more details.`;
+    // BR-145: with a code, the message starts with "Quote TWM-XXXXXX".
+    const messageFor = (code: string | null) => (code ? `Quote ${code}\n\n${details}` : details);
+    const open = (code: string | null) => {
+      const url = `https://wa.me/923339981177?text=${encodeURIComponent(messageFor(code))}`;
+      if (tab && !tab.closed) tab.location.replace(url);
+      else window.open(url, "_blank");
+    };
 
-    const encodedMessage = encodeURIComponent(message);
-    const whatsappUrl = `https://wa.me/923339981177?text=${encodedMessage}`;
-    window.open(whatsappUrl, "_blank");
+    const earlier = keptRef.current;
+    if (earlier && earlier.key === key) {
+      open(earlier.code);
+      return;
+    }
+    pressing.current = true;
+    let opened = false;
+    const openOnce = (code: string | null) => {
+      if (opened) return;
+      opened = true;
+      open(code);
+    };
+    // The booking is a copy for the office. WhatsApp opens whether or not it is saved, and it is saved once.
+    let booked = false;
+    const book = async (code: string | null) => {
+      if (booked) return;
+      booked = true;
+      try {
+        await fetch(apiPath("/api/requests"), {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ kind: "booking", name: "", phone: "", email: "", message: messageFor(code) }),
+        });
+      } catch {
+        // Nothing to do: the guest still reaches WhatsApp.
+      }
+    };
+    // After 3 seconds without an answer, WhatsApp opens and the booking is sent, both without the code line.
+    const timer = window.setTimeout(() => {
+      openOnce(null);
+      void book(null);
+      // These choices are kept without a code, so another press does not save or book them again. A code that
+      // arrives later replaces this.
+      if (!keptRef.current || keptRef.current.key !== key) {
+        keptRef.current = { key, code: null };
+        setKept({ key, code: null });
+      }
+      pressing.current = false;
+    }, 3000);
+    void (async () => {
+      let code: string | null = null;
+      try {
+        if (selectedDestination) {
+          const response = await fetch(apiPath("/api/quote/save"), {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(quoteBody),
+          });
+          const body = (await response.json()) as { ok?: boolean; code?: string };
+          if (response.ok && body.ok && typeof body.code === "string") code = body.code;
+        }
+      } catch {
+        // A save that fails, or one over a limit, goes on without a code.
+      }
+      const choices = { key, code };
+      keptRef.current = choices;
+      setKept(choices);
+      await book(code);
+      window.clearTimeout(timer);
+      openOnce(code);
+      pressing.current = false;
+    })();
   };
 
   return (
@@ -1136,6 +1200,11 @@ Please confirm availability and provide more details.`;
                     >
                       <Phone className="h-4 w-4" /> Book or Talk to us
                     </Button>
+                    {shownCode ? (
+                      <p className="text-center text-xs text-muted-foreground" role="status">
+                        Your quote code is <b className="text-navy">{shownCode}</b>. Keep it for your booking.
+                      </p>
+                    ) : null}
                   </div>
                 </div>
               </div>

@@ -10,7 +10,9 @@
 - New: a quote can have a **Travel date**. The office quote screen and the guest calculator on the website both have it, and it is optional. See **Travel date and the profit margin**.
 - New: the margin of a quote is now chosen in this order: the margin you type on the quote screen, then the margin of the season of the travel date, then the saved margin. A season with no margin, a date in no season and a quote with no date all use the saved margin.
 - New: a saved quote keeps its travel date and the name of its season.
-- New: every saved quote gets its own code, such as TWM-ABC234.
+- New: every saved quote gets its own code, such as TWM-ABC234. The **Quote** screen shows it after you save.
+- New: **Rates and quotes** has a **Quotes** tab. It lists every saved quote, from the office and from guests, newest first, with a filter. Type a code to open its quote, in lower case too. See **Finding a saved quote**.
+- New: on the website, **Book or Talk to us** in the package builder saves the guest's quote with a code. The booking in **Requests** then starts with "Quote TWM-ABC234".
 - Quotes with no travel date, and quotes whose season has no margin, are priced exactly as before.
 
 ### 3 December 2026
@@ -238,16 +240,33 @@ A saved quote keeps its travel date and the name of its season.
 
 Click **Save quote** at the bottom of the screen. You see **Saving…**. Then a link appears: **Open the saved quote and its package**.
 
-- The saved quote gets a number, for example Quote 3. It has its own page.
+- The saved quote gets a code, for example TWM-ABC234. The message after you save shows it, and it is the title of the quote's own page.
 - The saved quote keeps its price. If the rates change later, the saved quote does not change.
 - The page has two tabs. **Quote** shows everything as it was saved, with the subtotal and profit. Only staff see it. **Package** is the document for the guest. The next section explains it.
-- Keep the link or the quote number, so you can find the quote again. A list of quotes with search is planned.
+- Keep the link or the code, so you can find the quote again. The **Quotes** tab lists every saved quote.
 
 ![A saved quote with its number](/help/04-saved-quote.png)
 
-*A saved quote. It shows the quote number, when it was saved, and every choice. The Package tab is next to Quote.*
+*A saved quote. It shows the quote code, who saved it, when it was saved, and every choice. The Package tab is next to Quote.*
 
-> **اردو نوٹ:** Save quote دبانے پر کوٹ اپنے نمبر کے ساتھ محفوظ ہو جاتی ہے۔ بعد میں ریٹ بدلیں تو محفوظ کوٹ کی قیمت نہیں بدلتی۔ کوٹ نمبر یا لنک سنبھال کر رکھیں۔
+> **اردو نوٹ:** Save quote دبانے پر کوٹ اپنے کوڈ (جیسے TWM-ABC234) کے ساتھ محفوظ ہو جاتی ہے۔ بعد میں ریٹ بدلیں تو محفوظ کوٹ کی قیمت نہیں بدلتی۔ کوڈ یا لنک سنبھال کر رکھیں۔
+
+## Finding a saved quote
+
+Open **Rates and quotes**. Click the **Quotes** tab.
+
+1. The list shows every saved quote, newest first, 50 on a page. Each row has the code, when it was saved, who it is from (**Office** or **Guest**), the place, the party and the total.
+2. To see only one kind, choose **Office quotes** or **Guest quotes** under **Show**, then click **Search**.
+3. To find one quote, type its code under **Code**, for example TWM-ABC234, and click **Search**. Lower case is fine, and you can leave out "TWM-". The quote opens.
+4. Click a code in the list to open that quote. It has the **Quote** and **Package** tabs.
+
+A **Guest** quote is one a guest saved with **Book or Talk to us** in the package builder on the website. Guests see one total and the code. You see the quote as it was saved. A guest quote is removed after 180 days, unless it has a package.
+
+![The Quotes tab](/help/15-quotes-list.png)
+
+*The Quotes tab: the code search, the filter, and the list with Office and Guest quotes.*
+
+> **اردو نوٹ:** Rates and quotes میں Quotes ٹیب ہر محفوظ کوٹ دکھاتا ہے، آفس کی بھی اور مہمان کی بھی۔ کوڈ لکھ کر Search دبائیں تو وہ کوٹ کھل جاتی ہے۔ چھوٹے حروف میں لکھنا بھی ٹھیک ہے۔
 
 ## Making the package document
 
@@ -422,7 +441,7 @@ The package works out each hotel category in the same way. Then it rounds the to
 
 ## Guest requests
 
-When a guest sends a form on the website, it comes to **Requests**. There are three kinds: **Contact**, **Custom trip** and **Booking**. A Booking comes from the **Book Now** button, which also opens WhatsApp for the guest. The Dashboard shows how many requests are new.
+When a guest sends a form on the website, it comes to **Requests**. There are three kinds: **Contact**, **Custom trip** and **Booking**. A Booking comes from the **Book Now** button on a tour page, or from **Book or Talk to us** in the package builder on the home page. Both open WhatsApp for the guest. A booking from the package builder starts with "Quote TWM-ABC234", the code of the quote the guest saw. Type that code in the **Quotes** tab to open the quote. The Dashboard shows how many requests are new.
 
 1. Open **Requests**. Click a row to read the guest's details and message.
 2. Under **Status**, choose **New**, **In progress** or **Closed**. It saves at once.
