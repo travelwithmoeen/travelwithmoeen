@@ -14,6 +14,8 @@
 - Quotes with no travel date, and quotes whose season has no margin, are priced exactly as before.
 - New: **Fuel by kilometers**. **Pricing rules** has **Petrol, per liter** and **Diesel, per liter**. The new **Fuel** tab holds the fuel and the kilometers per liter of each vehicle, and the kilometers of each route. With a price, a route and a vehicle, each day's fuel is worked out from the kilometers. See **Fuel by kilometers**.
 - With no fuel price, nothing changes: every quote keeps the daily fuel of the vehicle rate.
+- New: the **Guide prices** tab. Each rate place can have its own guide price for a day, so Islamabad can cost less than Skardu. A place with no price of its own keeps the **Tour guide, per day** of the pricing rules. See **Guide prices**.
+- With no guide price set, every quote is priced exactly as before.
 
 ### 3 December 2026
 
@@ -360,6 +362,7 @@ The tabs under **Rates and quotes** hold the numbers for every quote. When you s
 | Profit margin | The saved margin, as a whole percent | Every guest quote, and the first margin on an office quote |
 | Seasons | For each season: the name, the first and last day, and a margin or none | The margin of a quote that has a travel date. See Seasons. |
 | Fuel | For each vehicle: petrol or diesel, and kilometers per liter. For each route: the kilometers out and back, and for each middle day. See Fuel by kilometers. | The fuel of each day on the vehicle line |
+| Guide prices | For each rate place: its own guide price for a day, or blank to use the pricing rule | The guide line on quotes for that place |
 | Pricing rules | Tour guide per day, arrival breakfast, child and infant air fares, people per room, the comfort limit in hours, the petrol and diesel price per liter, and Dinner and Lunch rates for each grade | The guide, breakfast, meal and ticket lines, the number of rooms, which days show **Long day**, and the fuel of each day when the **Fuel** tab is set up |
 | Day plans, Package options, Fixed sections | The text of the package | The package document (see Setting up packages) |
 
@@ -407,6 +410,14 @@ On the quote, the vehicle line shows the working, for example "650 km × 280 ÷ 
 Click **Save** on a row to save it. Type a new row at the bottom and click **Add vehicle** or **Add route**. **Delete** removes a row, and the daily fuel is used again. Renaming a place or a start city keeps its routes. A new price applies to the next quote. A saved quote keeps its total. Only the Owner and the Manager can change fuel.
 
 > **اردو نوٹ:** Fuel ٹیب میں ہر گاڑی کا ایندھن (پیٹرول یا ڈیزل) اور کلومیٹر فی لیٹر ہوتا ہے، اور ہر روٹ کے کلومیٹر۔ Pricing rules میں پیٹرول اور ڈیزل کی قیمت فی لیٹر لکھیں۔ تینوں چیزیں ہوں تو ہر دن کا فیول کلومیٹر × قیمت ÷ کلومیٹر فی لیٹر سے نکلتا ہے اور اوپر والے روپے تک گول ہوتا ہے۔ قیمت خالی ہو تو پرانا روزانہ فیول ہی چلتا ہے۔ جیپ کا دن اور Other گاڑی وہی فیول رکھتی ہیں جو آپ نے لکھا۔ فیول بدلنے کا اختیار صرف Owner اور Manager کو ہے۔
+
+### Guide prices
+
+Each rate place can have its own guide price for a day. On the **Guide prices** tab, every place that has rates is listed. Type a price in whole rupees, up to 10,000,000, and click **Save**. The **Used on quotes** column shows which price a quote to that place will use.
+
+A quote with a guide adds the guide price for each day of the trip. A place with a price uses it, and the guide line shows, for example, "3,000 a day (Islamabad guide price) × 5 days". A place with no price uses the **Tour guide, per day** on the **Pricing rules** tab, as before. To go back to the pricing rule, clear the box and click **Save**. Renaming a place keeps its guide price. A new price applies to the next quote. A saved quote keeps its total. Only the Owner and the Manager can change guide prices.
+
+> **اردو نوٹ:** Guide prices ٹیب میں ہر اس جگہ کی گائیڈ کی اپنی قیمت فی دن لکھی جا سکتی ہے جس کے ریٹس موجود ہیں۔ قیمت خالی ہو تو Pricing rules کی Tour guide per day والی قیمت چلتی ہے۔ گائیڈ والی کوٹ میں ہر دن کی یہی قیمت لگتی ہے، اور جگہ کا نام بدلنے سے اس کی قیمت نہیں جاتی۔ قیمت بدلنے کا اختیار صرف Owner اور Manager کو ہے۔
 
 ## Where a price comes from
 

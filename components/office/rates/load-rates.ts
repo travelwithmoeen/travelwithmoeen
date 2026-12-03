@@ -39,6 +39,7 @@ export async function loadRateDesk(): Promise<RateDeskView> {
     seasonPlans: desk.seasonPlans,
     vehicleFuel: desk.vehicleFuel,
     routeKm: desk.routeKm,
+    guideRates: desk.guideRates,
     rules: desk.rules,
     meals: desk.meals,
   };

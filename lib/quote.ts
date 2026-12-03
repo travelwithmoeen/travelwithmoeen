@@ -115,6 +115,8 @@ export type PricingRules = {
 // T-74 (BR-141): the fuel of a vehicle, matched with vehicleKey, and the kilometers of a route. An air
 // route's startCity is Air.
 export type VehicleFuelRow = { vehicle: string; fuel: "petrol" | "diesel"; kmPerLiter: number };
+// T-75 (BR-142): a place's own guide price for each day.
+export type GuideRateRow = { place: string; perDay: number };
 export type RouteKmRow = { place: string; startCity: string; mode: TripMode; outAndBack: number; perMiddleDay: number };
 
 // BR-87 and BR-88: per person, dinner for each night and lunch for each day.
@@ -144,6 +146,8 @@ export type RateCatalog = {
   // T-74 (BR-141): fuel by kilometers. Left out, empty, or with no price, every day keeps its daily fuel.
   vehicleFuel?: VehicleFuelRow[];
   routeKm?: RouteKmRow[];
+  // T-75 (BR-142): the places' own guide prices. Left out, or with no row for the place, the guide per day in the pricing rules.
+  guideRates?: GuideRateRow[];
   petrolPerLiter?: number | null;
   dieselPerLiter?: number | null;
 };
@@ -273,6 +277,13 @@ export function findStartCity(startCities: StartCityRow[], name: string) {
 export function airFares(air: AirExtraRow, start: StartCityRow, rules: PricingRules) {
   const adultFare = air.islamabadTicket + start.airExtra;
   return { adultFare, childFare: Math.round((adultFare * rules.childFarePercent) / 100) };
+}
+
+// T-75 (BR-142): the guide's price for each day. A place with its own price uses it, and every other place uses
+// the guide per day in the pricing rules (BR-87). The working says which one priced the line.
+function guidePriceFor(catalog: RateCatalog, rules: PricingRules, place: string) {
+  const own = catalog.guideRates?.find((row) => row.place === place);
+  return own ? { perDay: own.perDay, text: `${rupeeText(own.perDay)} a day (${place} guide price)` } : { perDay: rules.guidePerDay, text: rupeeText(rules.guidePerDay) };
 }
 
 // T-74 (BR-141): fuel by kilometers, on the day list buildQuote has made. Day 1 and the last day each have
@@ -595,7 +606,8 @@ export function buildQuote(input: QuoteInput, catalog: RateCatalog): QuoteResult
       ? "0 days with a vehicle"
       : `${vehicleCount} × ${dayGroups.length === 1 ? `${dayGroups[0].vehicle} · ` : ""}(${[...daySums, `${rupeeText(toll)} toll`].join(" + ")})`;
   // Hotel only has no guide (design section 5).
-  const guideCost = transport && input.guide ? rules.guidePerDay * input.days : 0;
+  const guidePrice = guidePriceFor(catalog, rules, place);
+  const guideCost = transport && input.guide ? guidePrice.perDay * input.days : 0;
   // Infants are not counted for meals or breakfast.
   const mealPeople = input.adults + input.children;
   // Hotel only keeps Dinner for each night, and Lunch for the nights plus one, which are its days.
@@ -657,7 +669,7 @@ export function buildQuote(input: QuoteInput, catalog: RateCatalog): QuoteResult
   const lines: QuoteLine[] = [];
   if (transport) lines.push({ label: "Vehicle", amount: vehicleCost, working: vehicleWorking });
   if (withHotel) lines.push({ label: "Hotel", amount: hotelCost, working: hotelWorking });
-  if (guideCost > 0) lines.push({ label: "Guide", amount: guideCost, working: `${rupeeText(rules.guidePerDay)} × ${countText(input.days, "day", "days")}` });
+  if (guideCost > 0) lines.push({ label: "Guide", amount: guideCost, working: `${guidePrice.text} × ${countText(input.days, "day", "days")}` });
   if (dinnerCost > 0 && mealRate) {
     lines.push({ label: "Dinner", amount: dinnerCost, working: `${people(mealPeople)} × ${rupeeText(mealRate.dinner)} × ${countText(nightsCount, "night", "nights")}` });
   }

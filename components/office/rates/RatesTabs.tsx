@@ -13,6 +13,7 @@ export const RATE_TABS = [
   { href: "/office/rates/seasons", label: "Seasons" },
   { href: "/office/rates/rules", label: "Pricing rules" },
   { href: "/office/rates/fuel", label: "Fuel" },
+  { href: "/office/rates/guide", label: "Guide prices" },
   { href: "/office/rates/day-plans", label: "Day plans" },
   { href: "/office/rates/package-options", label: "Package options" },
   { href: "/office/rates/package-sections", label: "Fixed sections" },
