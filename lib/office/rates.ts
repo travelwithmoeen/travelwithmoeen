@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import {
   airExtras,
   dayPlans,
+  guideRates,
   hotelRates,
   jeepLines,
   mealRates,
@@ -25,6 +26,7 @@ import { readRecordId } from "@/lib/office/record-id";
 import { AIR_RATE_CITY, buildQuote, findStartCity, HOTEL_CHOICE_LABELS, HOTEL_GRADES, readHotelChoice, MAX_COUNT, readMarginPercent, vehicleKey, type DayEdit, type MarginPercent, type NightEdit, type QuoteInput, type TripMode } from "@/lib/quote";
 import { insertWithCode } from "@/lib/quote-code";
 import { addSeasonPlanAs, deleteSeasonPlanAs, saveSeasonPlanAs } from "@/lib/office/seasons";
+import { saveGuideRateAs } from "@/lib/office/guide";
 import { deleteRouteKmAs, deleteVehicleFuelAs, readFuelPrice, saveRouteKmAs, saveVehicleFuelAs } from "@/lib/office/fuel";
 import { readTravelDate } from "@/lib/seasons";
 import { loadCatalog, loadRateDesk, readAmount, readCount, readHotelOnlyDays, readHours, readNightEdit } from "@/lib/rates";
@@ -334,15 +336,20 @@ export async function renamePlaceAs(actor: SessionUser, formData: FormData): Pro
     const known = await ratePlaces(tx);
     if (!known.includes(from)) return { ok: false, error: "That place was not found." };
     if (known.some((place) => place !== from && sameName(place, to.name))) return { ok: false, error: "Another place already has that name." };
+    // T-74 (BR-141) and T-75 (BR-142): the route kilometers and the guide price follow the rename, unless the new
+    // name already has some. Checked first, so a refused rename changes nothing.
+    const [routeClash] = await tx.select({ place: routeKm.place }).from(routeKm).where(eq(routeKm.place, to.name)).limit(1);
+    if (routeClash) return { ok: false, error: "Route kilometers already use that place name. Choose another name." };
+    const [guideClash] = await tx.select({ place: guideRates.place }).from(guideRates).where(eq(guideRates.place, to.name)).limit(1);
+    if (guideClash) return { ok: false, error: "A guide price already uses that place name. Choose another name." };
+    await tx.update(guideRates).set({ place: to.name }).where(eq(guideRates.place, from));
     await tx.update(hotelRates).set({ place: to.name }).where(eq(hotelRates.place, from));
     await tx.update(vehicleRates).set({ place: to.name }).where(eq(vehicleRates.place, from));
     await tx.update(jeepLines).set({ place: to.name }).where(eq(jeepLines.place, from));
     await tx.update(dayPlans).set({ place: to.name }).where(eq(dayPlans.place, from));
     await tx.update(dayPlans).set({ pricePlace: to.name }).where(eq(dayPlans.pricePlace, from));
     await tx.update(placeHotelNames).set({ place: to.name }).where(eq(placeHotelNames.place, from));
-    // T-74 (BR-90, BR-141): the place's route kilometers follow the rename, unless the new name already has some.
-    const [routeClash] = await tx.select({ place: routeKm.place }).from(routeKm).where(eq(routeKm.place, to.name)).limit(1);
-    if (routeClash) return { ok: false, error: "Route kilometers already use that place name. Choose another name." };
+    // T-74 (BR-90, BR-141): the place's route kilometers follow the rename.
     await tx.update(routeKm).set({ place: to.name }).where(eq(routeKm.place, from));
     // T-59: an option limited to the place keeps it under its new name.
     await tx.execute(sql`update package_options set places = array_replace(places, ${from}, ${to.name}) where ${from} = any(places)`);
@@ -666,6 +673,8 @@ export async function savePriceFromKind(actor: SessionUser, formData: FormData):
   if (kind === "vehicle_fuel_delete") return deleteVehicleFuelAs(actor, formData);
   if (kind === "route_km_save") return saveRouteKmAs(actor, formData);
   if (kind === "route_km_delete") return deleteRouteKmAs(actor, formData);
+  // T-75 (BR-142, BR-150): a place's guide price, set or cleared.
+  if (kind === "guide_rate_save") return saveGuideRateAs(actor, formData);
   // T-73 (BR-139, BR-150): the season plans.
   if (kind === "season_plan_save") return saveSeasonPlanAs(actor, formData);
   if (kind === "season_plan_add") return addSeasonPlanAs(actor, formData);

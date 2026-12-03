@@ -8,7 +8,7 @@ import { and, count, desc, eq, gt, inArray, like, max, sql as dsql } from "drizz
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { db, sql } from "../lib/db";
-import { activity, airExtras as airExtrasTable, dayPlans, dayPlanStops, guestRequests, hotelRates, jeepLines, loginFailures, mealRates, packageOptions, packageSections, placeHotelNames, pricingRules, photos, places, posts, quoteDays, quoteExtras, quoteNights, quotePackages, quotes, reviews, rolePermissions, roles, routeKm, seasonPlans, seasons, slides, startCities, tourDays, tourPlaces, tours, users, vehicleFuel, vehicleRates } from "../lib/db/schema";
+import { activity, airExtras as airExtrasTable, dayPlans, dayPlanStops, guestRequests, guideRates, hotelRates, jeepLines, loginFailures, mealRates, packageOptions, packageSections, placeHotelNames, pricingRules, photos, places, posts, quoteDays, quoteExtras, quoteNights, quotePackages, quotes, reviews, rolePermissions, roles, routeKm, seasonPlans, seasons, slides, startCities, tourDays, tourPlaces, tours, users, vehicleFuel, vehicleRates } from "../lib/db/schema";
 import type { SessionUser } from "../lib/auth/session";
 import { inferTourPlaceLinks, linkInferredTourPlaces } from "../lib/office/tour-places";
 import { authenticate } from "../lib/auth/authenticate";
@@ -866,6 +866,7 @@ async function assertOfficeRequests(savedIds: number[]) {
     await assertStopsAndHours(editorCookie, managerCookie);
     await assertSeasonPlans(editorCookie, managerCookie);
     await assertFuelByKm(editorCookie, managerCookie);
+    await assertGuideByArea(editorCookie, managerCookie);
     await assertTripStyles(editorCookie, managerCookie, ownerCookie);
     await assertPackageOptions(editorCookie, managerCookie);
     await assertPackageSections(editorCookie, managerCookie);
@@ -5128,6 +5129,148 @@ function assertStyleRules() {
   if (warnings.join(" | ") !== "Day 3 is about 10 hours, over the 8 hour comfort limit. | Day 5 is about 8.5 hours, over the 8 hour comfort limit.") throw new Error(`The Comfort warnings are ${JSON.stringify(warnings)}.`);
   for (const other of [null, "Luxury", "Adventure", "Exploration"] as const) if (comfortWarnings(other, days, 8).length !== 0) throw new Error(`${other} has a Comfort warning.`);
   if (comfortWarnings("Comfort", [{ day: 1, hours: 8, long: false }], 8).length !== 0) throw new Error("A day at the limit has a warning.");
+}
+
+type GuideQuote = { status: number; body: { ok?: boolean; error?: string; total?: number; subtotal?: number; lines?: { label: string; amount: number; working: string }[] } };
+
+// T-75 (BR-142, BR-150, BR-90): guide by area. The Guide prices tab, the rule in buildQuote, and the place rename.
+// It proves "no guide_rates rows, no change" before it adds any row of its own, and it puts guide_rates back to
+// its starting rows, and removes its temporary place and its activity rows, in finally.
+async function assertGuideByArea(editorCookie: string, managerCookie: string) {
+  const [activityBefore] = await db.select({ id: max(activity.id) }).from(activity);
+  const guidesStart = await db.select().from(guideRates);
+  const tempPlace = "T75 Place";
+  const tempRenamed = "T75 Renamed Place";
+  const activityRows = async () => (await db.select({ value: count() }).from(activity))[0].value;
+  const lastActivity = async () => (await db.select().from(activity).orderBy(desc(activity.id)).limit(1))[0];
+  const guidesNow = async () => JSON.stringify(await db.select().from(guideRates).orderBy(guideRates.place));
+  const post = (values: Record<string, string | number>, cookie = managerCookie) => officePost("/api/office/rates", formOf(values), cookie);
+  const quote = async (extra: Record<string, unknown> = {}, cookie = managerCookie): Promise<GuideQuote> => {
+    const response = await fetch(`${siteBase()}/api/quote`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({ ...SKARDU_QUOTE, guide: true, ...extra }),
+    });
+    return { status: response.status, body: (await response.json()) as GuideQuote["body"] };
+  };
+  const guideLine = (reply: GuideQuote) => reply.body.lines?.find((row) => row.label === "Guide");
+  // An Islamabad trip of 3 days by road from Islamabad, with a guide.
+  const ISLAMABAD = { place: "Islamabad", startCity: "Islamabad", mode: "road", days: 3 };
+  const expectGuide = (reply: GuideQuote, amount: number | null, working: string, label: string) => {
+    const line = guideLine(reply);
+    if (reply.status !== 200 || (amount === null ? line !== undefined : line?.amount !== amount || line.working !== working)) {
+      throw new Error(`${label}: the guide line was ${line ? `${line.amount} "${line.working}"` : "missing"} (${reply.status} ${reply.body.error ?? ""}), not ${amount === null ? "missing" : `${amount} "${working}"`}.`);
+    }
+  };
+  try {
+    // 1. With no guide_rates rows, every quote is priced as before: the guide uses the pricing rule per day.
+    if (guidesStart.length > 0) throw new Error("A guide price has a value before the office typed one.");
+    const [rules] = await db.select().from(pricingRules).orderBy(pricingRules.id).limit(1);
+    if (rules.guidePerDay !== 5000) throw new Error(`The guide per day in the pricing rules is ${rules.guidePerDay}, not 5,000.`);
+    const noGuideSkardu = await quote({ guide: false });
+    if (noGuideSkardu.body.total !== 140400 || noGuideSkardu.body.subtotal !== 117000) throw new Error(`The Skardu test quote was ${noGuideSkardu.body.total}.`);
+    const skardu0 = await quote();
+    expectGuide(skardu0, 25000, "5,000 × 5 days", "Skardu, no guide price");
+    if (skardu0.body.subtotal !== 117000 + 25000) throw new Error(`The Skardu quote with a guide had subtotal ${skardu0.body.subtotal}.`);
+    const isb0 = await quote(ISLAMABAD);
+    expectGuide(isb0, 15000, "5,000 × 3 days", "Islamabad, no guide price");
+    const isb0None = await quote({ ...ISLAMABAD, guide: false });
+    if (isb0None.status !== 200 || guideLine(isb0None) || isb0.body.subtotal !== (isb0None.body.subtotal ?? 0) + 15000) throw new Error("An Islamabad quote with a guide did not add 15,000 over the same quote with no guide.");
+
+    // 2. Refused saves return 400 and change nothing. An Editor gets 403, and no session 401.
+    const guidesBefore = await guidesNow();
+    const rowsBefore = await activityRows();
+    const saveValues = { kind: "guide_rate_save", place: "Islamabad", perDay: 3000 };
+    const editor = await post(saveValues, editorCookie);
+    if (editor.status !== 403 || editor.body.ok) throw new Error(`An Editor's guide price save returned ${editor.status}.`);
+    const signedOut = await post(saveValues, "");
+    if (signedOut.status !== 401) throw new Error(`A guide price save with no session returned ${signedOut.status}.`);
+    const refusals: [Record<string, string | number>, string][] = [
+      [{ ...saveValues, place: "T75 Never Added" }, "a place with no rates"],
+      [{ ...saveValues, place: "" }, "no place"],
+      [{ ...saveValues, perDay: -1 }, "-1 a day"],
+      [{ ...saveValues, perDay: "3000.5" }, "3000.5 a day"],
+      [{ ...saveValues, perDay: "free" }, "text for the price"],
+      [{ ...saveValues, perDay: 10000001 }, "a price over 10,000,000"],
+      [{ ...saveValues, place: "Never Added", perDay: "" }, "a clear of a place with no rates"],
+    ];
+    for (const [values, label] of refusals) {
+      const refused = await post(values);
+      if (refused.status !== 400 || refused.body.ok) throw new Error(`A Manager's guide price save with ${label} returned ${refused.status}.`);
+    }
+    if ((await guidesNow()) !== guidesBefore || (await activityRows()) !== rowsBefore) throw new Error("A refused guide price save changed guide_rates or the activity feed.");
+    if ((await officePage("/office/rates/guide", editorCookie)).status === 200) throw new Error("An Editor opened the Guide prices tab.");
+    const tab = await officePage("/office/rates/guide", managerCookie);
+    if (tab.status !== 200 || !["Guide prices", "Islamabad", "Skardu Valley", "Pricing rule"].every((word) => tab.html.includes(word))) throw new Error(`The Guide prices tab did not open for a Manager (${tab.status}).`);
+
+    // 3. Islamabad at 3,000 a day: an Islamabad quote adds 3,000 a day, and Skardu still uses the pricing rule. The place is
+    // found without regard to case and stored as the rate rows spell it. One activity row.
+    let counted = await activityRows();
+    const set = await post({ ...saveValues, place: "islamabad" });
+    if (set.status !== 200 || !set.body.ok) throw new Error(`A Manager could not set the Islamabad guide price: ${set.body.error ?? set.status}.`);
+    const setActivity = await lastActivity();
+    if ((await activityRows()) !== counted + 1 || setActivity?.kind !== "guide_rate" || setActivity.area !== "rates" || setActivity.recordId !== "Islamabad" || setActivity.text !== "Set the guide price of Islamabad, 3000 a day") {
+      throw new Error(`A guide price save wrote ${(await activityRows()) - counted} activity rows, the last "${setActivity?.text}".`);
+    }
+    const [stored] = await db.select().from(guideRates);
+    if (stored.place !== "Islamabad" || stored.perDay !== 3000) throw new Error("The guide price was not stored as typed.");
+    const isb3000 = await quote(ISLAMABAD);
+    expectGuide(isb3000, 9000, "3,000 a day (Islamabad guide price) × 3 days", "Islamabad at 3,000");
+    if (isb3000.body.subtotal !== (isb0.body.subtotal ?? 0) - 6000) throw new Error(`The Islamabad subtotal was ${isb3000.body.subtotal}, not ${(isb0.body.subtotal ?? 0) - 6000}.`);
+    expectGuide(await quote(), 25000, "5,000 × 5 days", "Skardu with Islamabad at 3,000");
+    if ((await quote({ guide: false })).body.total !== 140400) throw new Error("A guide price changed a quote with no guide.");
+    // A guest's quote is priced the same way and shows one total.
+    const guest = await fetch(`${siteBase()}/api/quote`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...SKARDU_QUOTE, ...ISLAMABAD, guide: true }) });
+    const guestBody = (await guest.json()) as { total?: number; lines?: unknown };
+    if (guest.status !== 200 || guestBody.total !== isb3000.body.total || guestBody.lines !== undefined) throw new Error("A guest quote did not use the guide price with one total.");
+    const tabAfter = (await officePage("/office/rates/guide", managerCookie)).html;
+    if (!tabAfter.includes("own price")) throw new Error("The Guide prices tab does not show the place's own price.");
+
+    // 4. A save with a new price changes it, with one activity row. A price of 0 is a guide that costs nothing: no Guide line.
+    counted = await activityRows();
+    if ((await post({ ...saveValues, perDay: 4000 })).status !== 200) throw new Error("The Islamabad guide price was not changed to 4,000.");
+    if ((await activityRows()) !== counted + 1 || (await lastActivity())?.text !== "Saved the guide price of Islamabad, 4000 a day") throw new Error("A guide price change did not write one activity row.");
+    expectGuide(await quote(ISLAMABAD), 12000, "4,000 a day (Islamabad guide price) × 3 days", "Islamabad at 4,000");
+    if ((await post({ ...saveValues, perDay: 0 })).status !== 200) throw new Error("The Islamabad guide price was not set to 0.");
+    expectGuide(await quote(ISLAMABAD), null, "", "Islamabad at 0");
+    if ((await post({ ...saveValues, perDay: 3000 })).status !== 200) throw new Error("The Islamabad guide price was not set to 3,000 again.");
+
+    // 5. Clearing the price returns Islamabad to the pricing rule. The row is deleted, with one activity row. Clearing again
+    // changes nothing and writes no row.
+    counted = await activityRows();
+    const clear = await post({ ...saveValues, perDay: "" });
+    if (clear.status !== 200 || !clear.body.ok || (await db.select().from(guideRates)).length !== 0) throw new Error("Clearing the Islamabad guide price did not delete its row.");
+    if ((await activityRows()) !== counted + 1 || (await lastActivity())?.text !== "Cleared the guide price of Islamabad, it uses the pricing rule") throw new Error("A clear did not write one activity row.");
+    const isbCleared = await quote(ISLAMABAD);
+    expectGuide(isbCleared, 15000, "5,000 × 3 days", "Islamabad cleared");
+    if (isbCleared.body.total !== isb0.body.total) throw new Error("A cleared guide price did not return the Islamabad total.");
+    counted = await activityRows();
+    if ((await post({ ...saveValues, perDay: "  " })).status !== 200 || (await activityRows()) !== counted) throw new Error("Clearing a price that is not set wrote an activity row.");
+
+    // 6. Renaming the place keeps its guide price. A temporary place carries it, so Islamabad's rows stay put.
+    await db.insert(hotelRates).values({ place: tempPlace, startCity: "Islamabad", grade: "Deluxe", twin: 7000, triple: 6000, hotelName: "", offered: true });
+    await db.insert(vehicleRates).values({ place: tempPlace, startCity: "Islamabad", mode: "road", vehicle: "Gli Car", rent: 10000, fuel: 3000, toll: 1000, seats: 4, live: true });
+    if ((await post({ kind: "guide_rate_save", place: tempPlace, perDay: 2500 })).status !== 200) throw new Error("The temporary place's guide price was not saved.");
+    expectGuide(await quote({ place: tempPlace, days: 3 }), 7500, `2,500 a day (${tempPlace} guide price) × 3 days`, "The temporary place");
+    const rename = await post({ kind: "place_rename", place: tempPlace, name: tempRenamed });
+    if (rename.status !== 200) throw new Error(`The place rename was refused: ${rename.body.error ?? rename.status}.`);
+    const guidesOf = async (place: string) => (await db.select().from(guideRates).where(eq(guideRates.place, place))).map((row) => row.perDay).join(",");
+    if ((await guidesOf(tempPlace)) !== "" || (await guidesOf(tempRenamed)) !== "2500") throw new Error(`The place rename left the guide price as "${await guidesOf(tempRenamed)}".`);
+    expectGuide(await quote({ place: tempRenamed, days: 3 }), 7500, `2,500 a day (${tempRenamed} guide price) × 3 days`, "The renamed place");
+    if (!(await officePage("/office/rates/guide", managerCookie)).html.includes(tempRenamed)) throw new Error("The Guide prices tab does not list the renamed place.");
+    // The renamed place can be cleared under its new name, and Islamabad kept the pricing rule through all of it.
+    if ((await post({ kind: "guide_rate_save", place: tempRenamed, perDay: "" })).status !== 200 || (await db.select().from(guideRates)).length !== 0) throw new Error("The renamed place's guide price was not cleared.");
+    expectGuide(await quote({ place: tempRenamed, days: 3 }), 15000, "5,000 × 3 days", "The renamed place, cleared");
+  } finally {
+    for (const place of [tempPlace, tempRenamed]) {
+      await db.delete(vehicleRates).where(eq(vehicleRates.place, place));
+      await db.delete(hotelRates).where(eq(hotelRates.place, place));
+    }
+    // guide_rates goes back as it was: no row.
+    await db.delete(guideRates);
+    if (guidesStart.length > 0) await db.insert(guideRates).values(guidesStart);
+    await db.delete(activity).where(gt(activity.id, activityBefore?.id ?? 0));
+  }
 }
 
 type StyleReply = { ok?: boolean; error?: string; href?: string };

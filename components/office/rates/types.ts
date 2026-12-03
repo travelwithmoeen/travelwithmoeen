@@ -59,6 +59,8 @@ export type MealRate = { id: number; grade: string; dinner: number; lunch: numbe
 
 // T-74 (BR-141): the fuel of a vehicle, stored as vehicleKey makes it, and the kilometers of a route.
 export type VehicleFuelDesk = { vehicle: string; fuel: string; kmPerLiter: number };
+// T-75 (BR-142): a place's own guide price for each day.
+export type GuideRateDesk = { place: string; perDay: number };
 export type RouteKmDesk = { place: string; startCity: string; mode: string; outAndBack: number; perMiddleDay: number };
 
 export type RateDeskView = {
@@ -72,6 +74,8 @@ export type RateDeskView = {
   // T-74 (BR-141): the Fuel tab.
   vehicleFuel: VehicleFuelDesk[];
   routeKm: RouteKmDesk[];
+  // T-75 (BR-142): the Guide prices tab.
+  guideRates: GuideRateDesk[];
   rules: PricingRules | null;
   meals: MealRate[];
 };
