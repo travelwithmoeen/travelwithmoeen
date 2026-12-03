@@ -31,7 +31,7 @@ import {
   type PackageSection,
   type TripStyle,
 } from "@/lib/package";
-import { airFares, buildQuote, DEFAULT_HOTEL_CHOICE, findStartCity, GUEST_GRADES, isHotelChoice, type HotelChoice, storedPlace, vehicleKey, type DayEdit, type NightEdit, type QuoteInput, type TripMode } from "@/lib/quote";
+import { airFares, buildQuote, DEFAULT_HOTEL_CHOICE, placeAirFare, findStartCity, GUEST_GRADES, isHotelChoice, type HotelChoice, storedPlace, vehicleKey, type DayEdit, type NightEdit, type QuoteInput, type TripMode } from "@/lib/quote";
 import { loadCatalog } from "@/lib/rates";
 
 // T-61 (BR-109 to BR-116, BR-66, design section 15): the saved quote page and its package. Owner and
@@ -326,7 +326,7 @@ export async function buildPackageDocument(quote: SavedQuote, settings: QuotePac
   const notIncluded = [off.join(", "), ...extras.notIncluded, "All items of a personal nature, and anything not listed under Services Included"];
 
   // BR-113: the same fares the quote uses.
-  const fares = quote.mode === "air" && settings.flightNote && start && catalog.rules ? airFares(catalog.air, start, catalog.rules) : null;
+  const fares = quote.mode === "air" && settings.flightNote && start && catalog.rules ? airFares(catalog.air, start, catalog.rules, placeAirFare(catalog, place)) : null;
 
   return {
     ok: true,

@@ -1,7 +1,7 @@
 import { asc } from "drizzle-orm";
 import { isHalfHour, STOP_LIMITS } from "@/lib/package";
 import { db } from "@/lib/db";
-import { airExtras, guideRates, hotelRates, jeepLines, mealRates, pricingRules, routeKm, seasonPlans, seasons, startCities, vehicleFuel, vehicleRates } from "@/lib/db/schema";
+import { airExtras, guideRates, hotelRates, jeepLines, mealRates, placeAirFares, pricingRules, routeKm, seasonPlans, seasons, startCities, vehicleFuel, vehicleRates } from "@/lib/db/schema";
 import {
   DEFAULT_MARGIN,
   GUEST_GRADES,
@@ -113,7 +113,7 @@ function toStartCity(row: typeof startCities.$inferSelect): StartCityRow {
 }
 
 export async function loadCatalog(): Promise<RateCatalog> {
-  const [hotels, vehicles, airRows, jeeps, seasonRows, ruleRows, meals, cities, plans, fuels, routes, guides] = await Promise.all([
+  const [hotels, vehicles, airRows, jeeps, seasonRows, ruleRows, meals, cities, plans, fuels, routes, guides, fares] = await Promise.all([
     db.select().from(hotelRates).orderBy(asc(hotelRates.place), asc(hotelRates.grade)),
     db.select().from(vehicleRates).orderBy(asc(vehicleRates.place), asc(vehicleRates.vehicle)),
     db.select().from(airExtras).limit(1),
@@ -128,6 +128,8 @@ export async function loadCatalog(): Promise<RateCatalog> {
     db.select().from(routeKm).orderBy(asc(routeKm.place), asc(routeKm.startCity), asc(routeKm.mode)),
     // T-75 (BR-142): the places' own guide prices.
     db.select().from(guideRates).orderBy(asc(guideRates.place)),
+    // T-72 (BR-137): the places' own air fares.
+    db.select().from(placeAirFares).orderBy(asc(placeAirFares.place)),
   ]);
   const air = airRows[0];
   const margin = savedMargin(seasonRows[0]?.percent);
@@ -150,6 +152,7 @@ export async function loadCatalog(): Promise<RateCatalog> {
     vehicleFuel: fuels.map((row) => ({ vehicle: row.vehicle, fuel: row.fuel === "diesel" ? "diesel" as const : "petrol" as const, kmPerLiter: row.kmPerLiter })),
     routeKm: routes.map((row) => ({ place: row.place, startCity: row.startCity, mode: row.mode === "air" ? "air" as const : "road" as const, outAndBack: row.outAndBack, perMiddleDay: row.perMiddleDay })),
     guideRates: guides.map((row) => ({ place: row.place, perDay: row.perDay })),
+    airFares: fares.map((row) => ({ place: row.place, fare: row.fare })),
     petrolPerLiter: ruleRows[0]?.petrolPerLiter ?? null,
     dieselPerLiter: ruleRows[0]?.dieselPerLiter ?? null,
   };
@@ -207,7 +210,7 @@ function airDeskRow(row: typeof airExtras.$inferSelect) {
 }
 
 export async function loadRateDesk() {
-  const [hotels, vehicles, airRows, jeeps, seasonRows, ruleRows, meals, cities, plans, fuels, routes, guides] = await Promise.all([
+  const [hotels, vehicles, airRows, jeeps, seasonRows, ruleRows, meals, cities, plans, fuels, routes, guides, fares] = await Promise.all([
     db.select().from(hotelRates).orderBy(asc(hotelRates.place), asc(hotelRates.startCity), asc(hotelRates.grade)),
     // The id last keeps rows with the same place and vehicle in a steady order after a save.
     db.select().from(vehicleRates).orderBy(asc(vehicleRates.place), asc(vehicleRates.vehicle), asc(vehicleRates.id)),
@@ -223,6 +226,8 @@ export async function loadRateDesk() {
     db.select().from(routeKm).orderBy(asc(routeKm.place), asc(routeKm.startCity), asc(routeKm.mode)),
     // T-75 (BR-142): the places' own guide prices.
     db.select().from(guideRates).orderBy(asc(guideRates.place)),
+    // T-72 (BR-137): the places' own air fares.
+    db.select().from(placeAirFares).orderBy(asc(placeAirFares.place)),
   ]);
   return {
     hotels,
@@ -237,6 +242,7 @@ export async function loadRateDesk() {
     vehicleFuel: fuels,
     routeKm: routes,
     guideRates: guides,
+    airFares: fares,
   };
 }
 

@@ -117,6 +117,8 @@ export type PricingRules = {
 export type VehicleFuelRow = { vehicle: string; fuel: "petrol" | "diesel"; kmPerLiter: number };
 // T-75 (BR-142): a place's own guide price for each day.
 export type GuideRateRow = { place: string; perDay: number };
+// T-72 (BR-137): a rate place's own adult air fare from Islamabad.
+export type AirFareRow = { place: string; fare: number };
 export type RouteKmRow = { place: string; startCity: string; mode: TripMode; outAndBack: number; perMiddleDay: number };
 
 // BR-87 and BR-88: per person, dinner for each night and lunch for each day.
@@ -148,6 +150,8 @@ export type RateCatalog = {
   routeKm?: RouteKmRow[];
   // T-75 (BR-142): the places' own guide prices. Left out, or with no row for the place, the guide per day in the pricing rules.
   guideRates?: GuideRateRow[];
+  // T-72 (BR-137): the places' own adult air fares. Left out, or with no row for the place, the Islamabad ticket.
+  airFares?: AirFareRow[];
   petrolPerLiter?: number | null;
   dieselPerLiter?: number | null;
 };
@@ -276,10 +280,17 @@ export function findStartCity(startCities: StartCityRow[], name: string) {
 }
 
 // BR-21 and BR-91: the Islamabad ticket plus the start city's air extra, and the child fare as a
-// percent of it. The package's flight ticket note shows the same fares (BR-113).
-export function airFares(air: AirExtraRow, start: StartCityRow, rules: PricingRules) {
-  const adultFare = air.islamabadTicket + start.airExtra;
+// percent of it. The package's flight ticket note shows the same fares (BR-113). T-72 (BR-137): a place with its
+// own air fare uses it in place of the Islamabad ticket, and the start city extra and the child fare still apply on
+// top of it. placeFare is that fare, or null for a place with none.
+export function airFares(air: AirExtraRow, start: StartCityRow, rules: PricingRules, placeFare: number | null = null) {
+  const adultFare = (placeFare ?? air.islamabadTicket) + start.airExtra;
   return { adultFare, childFare: Math.round((adultFare * rules.childFarePercent) / 100) };
+}
+
+// T-72 (BR-137): the own air fare of a rate place, or null.
+export function placeAirFare(catalog: Pick<RateCatalog, "airFares">, place: string) {
+  return catalog.airFares?.find((row) => row.place === place)?.fare ?? null;
 }
 
 // T-75 (BR-142): the guide's price for each day. A place with its own price uses it, and every other place uses
@@ -637,14 +648,17 @@ export function buildQuote(input: QuoteInput, catalog: RateCatalog): QuoteResult
   let infantExtraCost = 0;
   let stickerCost = 0;
   if (start && input.mode === "air") {
-    const { adultFare, childFare } = airFares(catalog.air, start, rules);
+    const ownFare = placeAirFare(catalog, place);
+    const { adultFare, childFare } = airFares(catalog.air, start, rules, ownFare);
     if (tickets) {
       ticketCost =
         adultFare * input.adults +
         childFare * input.children +
         rules.lapInfantFare * input.lapInfants +
         rules.seatInfantFare * input.seatInfants;
-      const fareText = start.airExtra > 0 ? `(${rupeeText(catalog.air.islamabadTicket)} + ${rupeeText(start.airExtra)} ${start.name})` : rupeeText(adultFare);
+      // The working names the fare that priced the ticket: the place's own fare (T-72), or the Islamabad ticket.
+      const baseText = ownFare !== null ? `${rupeeText(ownFare)} ${place} fare` : rupeeText(catalog.air.islamabadTicket);
+      const fareText = start.airExtra > 0 ? `(${baseText} + ${rupeeText(start.airExtra)} ${start.name})` : ownFare !== null ? `${rupeeText(adultFare)} (${place} fare)` : rupeeText(adultFare);
       const ticketParts: string[] = [];
       if (input.adults > 0) ticketParts.push(`${countText(input.adults, "adult", "adults")} × ${fareText}`);
       if (input.children > 0) ticketParts.push(`${countText(input.children, "child", "children")} × ${rupeeText(childFare)}`);

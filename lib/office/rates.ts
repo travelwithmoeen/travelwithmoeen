@@ -7,6 +7,7 @@ import {
   hotelRates,
   jeepLines,
   mealRates,
+  placeAirFares,
   placeHotelNames,
   pricingRules,
   quoteDays,
@@ -27,6 +28,8 @@ import { AIR_RATE_CITY, buildQuote, findStartCity, HOTEL_CHOICE_LABELS, HOTEL_GR
 import { insertWithCode } from "@/lib/quote-code";
 import { addSeasonPlanAs, deleteSeasonPlanAs, saveSeasonPlanAs } from "@/lib/office/seasons";
 import { saveGuideRateAs } from "@/lib/office/guide";
+import { saveAirFareAs } from "@/lib/office/air-fares";
+import { addJeepLineAs, deleteJeepLineAs } from "@/lib/office/jeeps";
 import { deleteRouteKmAs, deleteVehicleFuelAs, readFuelPrice, saveRouteKmAs, saveVehicleFuelAs } from "@/lib/office/fuel";
 import { readTravelDate } from "@/lib/seasons";
 import { entryTicketsForQuote } from "@/lib/entry-tickets";
@@ -343,7 +346,12 @@ export async function renamePlaceAs(actor: SessionUser, formData: FormData): Pro
     if (routeClash) return { ok: false, error: "Route kilometers already use that place name. Choose another name." };
     const [guideClash] = await tx.select({ place: guideRates.place }).from(guideRates).where(eq(guideRates.place, to.name)).limit(1);
     if (guideClash) return { ok: false, error: "A guide price already uses that place name. Choose another name." };
+    // T-72 (BR-137, BR-90): the place's own air fare follows the rename, unless the new name already has one.
+    // Checked first too, so a refused rename changes nothing.
+    const [fareClash] = await tx.select({ place: placeAirFares.place }).from(placeAirFares).where(eq(placeAirFares.place, to.name)).limit(1);
+    if (fareClash) return { ok: false, error: "An air fare already uses that place name. Choose another name." };
     await tx.update(guideRates).set({ place: to.name }).where(eq(guideRates.place, from));
+    await tx.update(placeAirFares).set({ place: to.name }).where(eq(placeAirFares.place, from));
     await tx.update(hotelRates).set({ place: to.name }).where(eq(hotelRates.place, from));
     await tx.update(vehicleRates).set({ place: to.name }).where(eq(vehicleRates.place, from));
     await tx.update(jeepLines).set({ place: to.name }).where(eq(jeepLines.place, from));
@@ -666,6 +674,10 @@ export async function savePriceFromKind(actor: SessionUser, formData: FormData):
   if (kind === "vehicle") return saveVehicleRateAs(actor, formData);
   if (kind === "air") return saveAirExtraAs(actor, formData);
   if (kind === "jeep") return saveJeepLineAs(actor, formData);
+  // T-72 (BR-136, BR-137, BR-138): add and delete a jeep line, and a place's own air fare.
+  if (kind === "jeep_add") return addJeepLineAs(actor, formData);
+  if (kind === "jeep_delete") return deleteJeepLineAs(actor, formData);
+  if (kind === "air_fare_save") return saveAirFareAs(actor, formData);
   if (kind === "start_city") return saveStartCityAs(actor, formData);
   if (kind === "hotel_rate_add") return addHotelRateAs(actor, formData);
   if (kind === "vehicle_rate_add") return addVehicleRateAs(actor, formData);
