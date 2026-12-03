@@ -22,6 +22,9 @@ import { forbidden, type ActionResult } from "@/lib/http/result";
 import { recordActivity } from "@/lib/office/activity";
 import { readRecordId } from "@/lib/office/record-id";
 import { AIR_RATE_CITY, buildQuote, findStartCity, HOTEL_CHOICE_LABELS, HOTEL_GRADES, readHotelChoice, MAX_COUNT, readMarginPercent, vehicleKey, type DayEdit, type MarginPercent, type NightEdit, type QuoteInput, type TripMode } from "@/lib/quote";
+import { insertWithCode } from "@/lib/quote-code";
+import { addSeasonPlanAs, deleteSeasonPlanAs, saveSeasonPlanAs } from "@/lib/office/seasons";
+import { readTravelDate } from "@/lib/seasons";
 import { loadCatalog, loadRateDesk, readAmount, readCount, readHotelOnlyDays, readHours, readNightEdit } from "@/lib/rates";
 
 export async function loadRateDeskAs(actor: SessionUser) {
@@ -447,6 +450,9 @@ export async function quoteInputFromForm(formData: FormData): Promise<{ ok: true
     if (!margin.ok) return margin;
     seasonPercent = margin.percent;
   }
+  // T-73 (BR-140): the travel date, blank for none. The office may use a past date.
+  const travelDate = readTravelDate(String(formData.get("travelDate") ?? ""), "office");
+  if (!travelDate.ok) return travelDate;
   // T-37h (BR-46, BR-84): Change per night sends one nightNumber, nightGrade, nightRate, and
   // nightHotel for each changed night, in the same order.
   const nightEdits: NightEdit[] = [];
@@ -518,6 +524,7 @@ export async function quoteInputFromForm(formData: FormData): Promise<{ ok: true
     roomCount: roomCount.count,
     vehicleCount: vehicleCount.count,
     seasonPercent,
+    ...(travelDate.date ? { travelDate: travelDate.date } : {}),
     nightEdits,
     dayEdits,
     paidExtras,
@@ -551,35 +558,46 @@ export async function saveQuoteAs(actor: SessionUser, formData: FormData): Promi
   // trip. Its days are the nights plus one.
   const only = quote.hotelChoice === "only";
   const savedId = await db.transaction(async (tx) => {
-    const [saved] = await tx
-      .insert(quotes)
-      .values({
-        hotelChoice: quote.hotelChoice,
-        place: parsed.input.place,
-        startCity: only ? "" : parsed.input.startCity,
-        mode: only ? "road" : parsed.input.mode,
-        days: parsed.input.days,
-        adults: parsed.input.adults,
-        children: parsed.input.children,
-        lapInfants: parsed.input.lapInfants,
-        seatInfants: parsed.input.seatInfants,
-        grade: parsed.input.grade,
-        vehicle: only ? "" : parsed.input.vehicle,
-        otherNote: only ? "" : (parsed.input.otherNote ?? ""),
-        otherSeats: !only && vehicleKey(parsed.input.vehicle) === "other" ? (parsed.input.otherSeats ?? null) : null,
-        guide: !only && parsed.input.guide,
-        // No hotel has no meals.
-        meals: quote.hotelChoice !== "none" && parsed.input.meals,
-        lunch: quote.hotelChoice !== "none" && Boolean(parsed.input.lunch),
-        roomCount: quote.hotelChoice === "none" ? null : (parsed.input.roomCount ?? null),
-        vehicleCount: only ? null : (parsed.input.vehicleCount ?? null),
-        tickets: !only && parsed.input.tickets !== false,
-        seasonPercent: quote.seasonPercent,
-        subtotal: quote.subtotal,
-        profit: quote.profit,
-        total: quote.total,
-      })
-      .returning({ id: quotes.id });
+    // T-73 (BR-144): the code is drawn again when the unique index refuses it. Each try runs in its own
+    // savepoint, so a refused code does not end the save.
+    const saved = await insertWithCode(async (code) => {
+      const [row] = await tx.transaction((attempt) =>
+        attempt
+          .insert(quotes)
+          .values({
+            code,
+            source: "office",
+            travelDate: parsed.input.travelDate ?? null,
+            seasonName: quote.seasonName,
+            hotelChoice: quote.hotelChoice,
+            place: parsed.input.place,
+            startCity: only ? "" : parsed.input.startCity,
+            mode: only ? "road" : parsed.input.mode,
+            days: parsed.input.days,
+            adults: parsed.input.adults,
+            children: parsed.input.children,
+            lapInfants: parsed.input.lapInfants,
+            seatInfants: parsed.input.seatInfants,
+            grade: parsed.input.grade,
+            vehicle: only ? "" : parsed.input.vehicle,
+            otherNote: only ? "" : (parsed.input.otherNote ?? ""),
+            otherSeats: !only && vehicleKey(parsed.input.vehicle) === "other" ? (parsed.input.otherSeats ?? null) : null,
+            guide: !only && parsed.input.guide,
+            // No hotel has no meals.
+            meals: quote.hotelChoice !== "none" && parsed.input.meals,
+            lunch: quote.hotelChoice !== "none" && Boolean(parsed.input.lunch),
+            roomCount: quote.hotelChoice === "none" ? null : (parsed.input.roomCount ?? null),
+            vehicleCount: only ? null : (parsed.input.vehicleCount ?? null),
+            tickets: !only && parsed.input.tickets !== false,
+            seasonPercent: quote.seasonPercent,
+            subtotal: quote.subtotal,
+            profit: quote.profit,
+            total: quote.total,
+          })
+          .returning({ id: quotes.id }),
+      );
+      return row;
+    });
     if (!saved) return null;
     if (quote.nights.length > 0) {
       // T-61 (BR-112), T-37h: a night whose grade staff picked or whose rate they typed is marked, so
@@ -626,6 +644,10 @@ export async function savePriceFromKind(actor: SessionUser, formData: FormData):
   if (kind === "vehicle_rate_add") return addVehicleRateAs(actor, formData);
   if (kind === "place_rename") return renamePlaceAs(actor, formData);
   if (kind === "season") return saveMarginAs(actor, formData);
+  // T-73 (BR-139, BR-150): the season plans.
+  if (kind === "season_plan_save") return saveSeasonPlanAs(actor, formData);
+  if (kind === "season_plan_add") return addSeasonPlanAs(actor, formData);
+  if (kind === "season_plan_delete") return deleteSeasonPlanAs(actor, formData);
   if (kind === "pricing_rule") return savePricingRulesAs(actor, formData);
   if (kind === "meal_rate") return saveMealRateAs(actor, formData);
   if (kind === "quote") return saveQuoteAs(actor, formData);

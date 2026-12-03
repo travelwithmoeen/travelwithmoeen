@@ -1,3 +1,5 @@
+import type { SeasonPlan } from "@/lib/seasons";
+
 // The rate rows as GET /api/office/rates returns them.
 export type Hotel = {
   id: number;
@@ -59,6 +61,7 @@ export type RateDeskView = {
   startCities: StartCity[];
   jeeps: Jeep[];
   seasonPercent: number;
+  seasonPlans: SeasonPlan[];
   rules: PricingRules | null;
   meals: MealRate[];
 };

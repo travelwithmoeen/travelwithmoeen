@@ -15,5 +15,5 @@ export default async function RatesQuotePage() {
     islamabadTicket: desk.air?.islamabadTicket ?? null,
     airExtras: Object.fromEntries(desk.startCities.map((city) => [city.name, city.airExtra])),
   };
-  return <QuoteScreen options={options} vehicles={vehicles} margin={desk.seasonPercent} rates={rates} />;
+  return <QuoteScreen options={options} vehicles={vehicles} margin={desk.seasonPercent} seasonPlans={desk.seasonPlans} rates={rates} />;
 }

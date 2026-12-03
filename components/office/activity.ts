@@ -53,6 +53,7 @@ const LIST_OF_KIND: Record<string, string> = {
   margin: "/office/rates/margin",
   pricing_rule: "/office/rates/rules",
   meal_rate: "/office/rates/rules",
+  season_plan: "/office/rates/seasons",
   quote: "/office/rates/quote",
   day_plan: "/office/rates/day-plans",
   hotel_names: "/office/rates/day-plans",

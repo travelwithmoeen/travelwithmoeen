@@ -400,7 +400,7 @@ This list is the whole project. A new office route is added to this list in the 
 | Call | Who |
 |---|---|
 | Public pages, including home, tours, places, blog, gallery, calculator, contact, and custom trip | Anyone. No session. |
-| `POST /api/quote` | Anyone. A guest response is one total and uses the profit margin saved in the office, or from T-73 the margin of the season of its travel date, BR-140. A signed-in Owner, Manager, or Editor also receives the lines and the profit. Only an Owner or a Manager can send a different margin, a night edit, or a day edit. A package with neither a hotel nor other services is refused. |
+| `POST /api/quote` | Anyone. A guest response is one total. Guests get the season's margin for their travel date, or the saved margin, BR-140. A signed-in Owner, Manager, or Editor also receives the lines and the profit. Only an Owner or a Manager can send a different margin, a night edit, or a day edit. A package with neither a hotel nor other services is refused. |
 | `POST /api/requests` | Anyone. No session. Saves a contact, a custom trip, or a booking. The response does not include the name, phone, email, or message. |
 | `GET /api/content/tours`, `/tours/[id]`, `/places`, `/places/[slug]`, `/posts`, `/posts/[slug]`, `/photos`, `/reviews`, `/slides`, `/site` | Anyone. No session. Read only. The same data the public pages show. |
 | `POST /api/office/login` | Anyone. The failure rules in BR-67 and BR-68 apply. |

@@ -8,6 +8,7 @@ import { helpId } from "@/components/office/ui/Field";
 import { postOfficeForm } from "@/lib/http/office-client";
 import type { ActionResult } from "@/lib/http/result";
 import { MARGIN_MAX } from "@/lib/quote";
+import { GUEST_MARGIN_HELP } from "@/lib/seasons";
 import type { SavedBy } from "@/components/office/activity";
 
 // The saved profit margin: one whole percent from 0 to 100, with a slider (BR-22). The server
@@ -52,7 +53,7 @@ export function MarginForm({ margin, savedBy }: { margin: number; savedBy?: Save
               onChange={(event) => setValue(event.target.value)}
             />
             <p className="help" id={helpId("margin-percent")}>
-              Any whole number from 0 to 100. Guests get this saved margin. The starting value is 20 percent until Moeen confirms it.
+              Any whole number from 0 to 100. {GUEST_MARGIN_HELP} The starting value is 20 percent until Moeen confirms it.
             </p>
           </div>
           <div className="field">
