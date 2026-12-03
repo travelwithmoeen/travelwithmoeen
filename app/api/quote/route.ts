@@ -1,6 +1,7 @@
 import { getQuoteAccess } from "@/lib/auth/quote-access";
 import { buildQuote, HOTEL_CHOICES, MAX_COUNT, readHotelChoice, readMarginPercent, type DayEdit, type HotelChoice, type MarginPercent, type NightEdit, type QuoteInput } from "@/lib/quote";
 import { readTravelDate } from "@/lib/seasons";
+import { entryTicketsForQuote } from "@/lib/entry-tickets";
 import { loadCatalog, readAmount, readCount, readHotelOnlyDays, readNightEdit } from "@/lib/rates";
 
 function text(body: Record<string, unknown>, key: string) {
@@ -134,6 +135,8 @@ export async function POST(request: Request) {
     input.paidExtras = paidExtras;
   }
   const catalog = await loadCatalog();
+  // T-76 (BR-143): the entry tickets of the stops on the trip's days, for a guest and for staff alike.
+  input.entryTickets = await entryTicketsForQuote(input);
   const quote = buildQuote(input, catalog);
   if (!quote.ok) return Response.json(quote, { status: 400 });
   if (!signedIn) {

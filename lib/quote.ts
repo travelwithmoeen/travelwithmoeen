@@ -197,6 +197,9 @@ export type QuoteInput = {
   // blank place, a missing night, or a place with no offered rate row for this trip uses the quote's
   // place. A guest quote never sends it.
   pricePlaces?: string[];
+  // T-76 (BR-143): the entry tickets of the stops on the trip's days, built by the caller from the day plans
+  // with packageDays, because lib/package.ts calls buildQuote. A ticket is for each adult and child.
+  entryTickets?: { name: string; amount: number }[];
   dayEdits?: DayEdit[];
   paidExtras?: { name: string; amount: number }[];
   otherNote?: string;
@@ -624,6 +627,9 @@ export function buildQuote(input: QuoteInput, catalog: RateCatalog): QuoteResult
   // BR-39 and BR-41: the air extras need transport, so Hotel only has none. The sticker also needs a
   // hotel, so No hotel has no sticker.
   const tickets = input.tickets !== false;
+  // T-76 (BR-143): Hotel only has no transport, so it has no entry tickets. Road and air both add them.
+  const entryStops = transport ? (input.entryTickets ?? []).filter((stop) => Number.isInteger(stop.amount) && stop.amount > 0) : [];
+  const entryTicketSum = entryStops.reduce((sum, stop) => sum + stop.amount, 0);
   let ticketWorking = "";
   let ticketCost = 0;
   let welcomeCost = 0;
@@ -648,6 +654,8 @@ export function buildQuote(input: QuoteInput, catalog: RateCatalog): QuoteResult
     }
     welcomeCost = catalog.air.welcomePack * mealPeople;
     entryCost = catalog.air.entry * mealPeople;
+    // T-76 (BR-143): when the days have a ticket, the Entry tickets line replaces the BR-39 entry.
+    if (entryTicketSum > 0) entryCost = 0;
     infantExtraCost = catalog.air.infantExtra * (input.lapInfants + input.seatInfants);
     // T-55 (BR-41, sign-off row S-10): the sticker is per vehicle, not per room.
     stickerCost = withHotel ? catalog.air.sticker * vehicleCount : 0;
@@ -687,6 +695,14 @@ export function buildQuote(input: QuoteInput, catalog: RateCatalog): QuoteResult
   if (ticketCost > 0) lines.push({ label: "Air tickets", amount: ticketCost, working: ticketWorking });
   if (welcomeCost > 0) lines.push({ label: "Welcome pack", amount: welcomeCost, working: `${people(mealPeople)} × ${rupeeText(catalog.air.welcomePack)}` });
   if (entryCost > 0) lines.push({ label: "Entry", amount: entryCost, working: `${people(mealPeople)} × ${rupeeText(catalog.air.entry)}` });
+  if (entryTicketSum > 0) {
+    const parts = entryStops.map((stop) => `${stop.name} ${rupeeText(stop.amount)}`).join(" + ");
+    lines.push({
+      label: "Entry tickets",
+      amount: entryTicketSum * mealPeople,
+      working: `${entryStops.length > 1 ? `${parts} = ${rupeeText(entryTicketSum)}` : parts} × ${people(mealPeople)}`,
+    });
+  }
   if (infantExtraCost > 0) lines.push({ label: "Infant extra", amount: infantExtraCost, working: `${countText(infants, "infant", "infants")} × ${rupeeText(catalog.air.infantExtra)}` });
   if (stickerCost > 0) lines.push({ label: "Sticker", amount: stickerCost, working: `${countText(vehicleCount, "vehicle", "vehicles")} × ${rupeeText(catalog.air.sticker)}` });
   for (const jeep of jeepCosts) lines.push(jeep);

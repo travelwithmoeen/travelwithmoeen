@@ -29,6 +29,7 @@ import { addSeasonPlanAs, deleteSeasonPlanAs, saveSeasonPlanAs } from "@/lib/off
 import { saveGuideRateAs } from "@/lib/office/guide";
 import { deleteRouteKmAs, deleteVehicleFuelAs, readFuelPrice, saveRouteKmAs, saveVehicleFuelAs } from "@/lib/office/fuel";
 import { readTravelDate } from "@/lib/seasons";
+import { entryTicketsForQuote } from "@/lib/entry-tickets";
 import { loadCatalog, loadRateDesk, readAmount, readCount, readHotelOnlyDays, readHours, readNightEdit } from "@/lib/rates";
 
 export async function loadRateDeskAs(actor: SessionUser) {
@@ -576,6 +577,8 @@ export async function saveQuoteAs(actor: SessionUser, formData: FormData): Promi
   const parsed = await quoteInputFromForm(formData);
   if (!parsed.ok) return parsed;
   const catalog = await loadCatalog();
+  // T-76 (BR-143): the entry tickets of the stops on the trip's days, with no package options.
+  parsed.input.entryTickets = await entryTicketsForQuote(parsed.input);
   const quote = buildQuote(parsed.input, catalog);
   if (!quote.ok) return quote;
   // T-37h: Hotel only has no trip, so it keeps no start city, travel mode, vehicle, or services of a

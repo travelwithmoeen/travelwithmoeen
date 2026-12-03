@@ -437,7 +437,7 @@ function DayHours({ day, comfortHours }: { day: DayPlanRow; comfortHours: number
 }
 
 type PostStop = (form: FormData, label: string, onDone: () => void, onError: (text: string) => void) => void;
-type StopEditing = { id: number | null; name: string; hours: string; extra: boolean } | null;
+type StopEditing = { id: number | null; name: string; hours: string; extra: boolean; ticket: string } | null;
 
 // T-70: the stops of one day. Each add, change, delete, and move is its own save, with its own
 // activity row. The server checks the name, the hours, and the 12 stop limit again.
@@ -489,7 +489,7 @@ function StopsDrawer({ day, comfortHours, place, pending, post, onClose }: { day
   };
 
   const flags = day ? dayFlags(day, comfortHours) : null;
-  const form = editing ?? { id: null, name: "", hours: "1", extra: false };
+  const form = editing ?? { id: null, name: "", hours: "1", extra: false, ticket: "" };
   return (
     <Drawer
       open={day !== null}
@@ -532,6 +532,7 @@ function StopsDrawer({ day, comfortHours, place, pending, post, onClose }: { day
                       <small className="cell-sub">
                         {hoursText(stop.hours)}
                         {stop.extra ? " · Extra stop" : ""}
+                        {stop.ticket > 0 ? ` · Ticket Rs ${stop.ticket.toLocaleString("en-US")}` : ""}
                       </small>
                     </span>
                     {deleting === stop.id ? (
@@ -555,7 +556,7 @@ function StopsDrawer({ day, comfortHours, place, pending, post, onClose }: { day
                         <Button size="sm" variant="ghost" iconOnly icon="arrowDown" disabled={pending || index === day.stops.length - 1} onClick={() => move(stop, "down")}>
                           <span className="sr-only">Move {label} down</span>
                         </Button>
-                        <Button size="sm" variant="ghost" icon="edit" disabled={pending} onClick={() => setEditing({ id: stop.id, name: stop.name, hours: String(stop.hours), extra: stop.extra })}>
+                        <Button size="sm" variant="ghost" icon="edit" disabled={pending} onClick={() => setEditing({ id: stop.id, name: stop.name, hours: String(stop.hours), extra: stop.extra, ticket: stop.ticket > 0 ? String(stop.ticket) : "" })}>
                           Edit<span className="sr-only"> {label}</span>
                         </Button>
                         <Button size="sm" variant="ghost" icon="trash" disabled={pending} onClick={() => setDeleting(stop.id)}>
@@ -577,6 +578,9 @@ function StopsDrawer({ day, comfortHours, place, pending, post, onClose }: { day
                 </Field>
                 <Field id="stop-hours" label="Hours at the stop" help={`From 0 to ${STOP_LIMITS.maxHours}, in half hours, such as 1.5.`}>
                   <input className="input" id="stop-hours" name="hours" inputMode="decimal" defaultValue={form.hours} required autoComplete="off" aria-describedby={helpId("stop-hours")} />
+                </Field>
+                <Field id="stop-ticket" label="Entry ticket (optional)" help="Rupees for each adult and each child, such as 1500. Infants are free. Leave blank for no ticket.">
+                  <input className="input" id="stop-ticket" name="ticket" inputMode="numeric" defaultValue={form.ticket} autoComplete="off" aria-describedby={helpId("stop-ticket")} />
                 </Field>
                 <label className="check">
                   <input type="checkbox" name="extra" defaultChecked={form.extra} />

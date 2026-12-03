@@ -16,6 +16,8 @@
 - With no fuel price, nothing changes: every quote keeps the daily fuel of the vehicle rate.
 - New: the **Guide prices** tab. Each rate place can have its own guide price for a day, so Islamabad can cost less than Skardu. A place with no price of its own keeps the **Tour guide, per day** of the pricing rules. See **Guide prices**.
 - With no guide price set, every quote is priced exactly as before.
+- New: each stop in **Day plans** can have an **Entry ticket**, in rupees for each adult and each child. A quote adds the tickets of the stops on its days as an **Entry tickets** line, by road or by air. On an air quote, the old **Entry** amount is then left out, and the infant extra stays. The package document lists the stops with a ticket under **Services included**. See **Day plans** under **Setting up packages**.
+- With no ticket on any stop, every quote is priced exactly as before.
 
 ### 3 December 2026
 
@@ -303,7 +305,8 @@ The text for each day, for each place.
 - **Priced as** decides which hotel rate is used for that night. Example: the Khaplu day is priced as Khaplu, so that night uses the Khaplu rate and the Khaplu hotel names.
 - Every trip has the way out and the way back. The middle days come in order, as many as fit. If the trip is longer than the middle days, the office adds free days.
 - **Drive hours**: the hours of driving that day, from 0 to 16, in half hours, such as 3 or 4.5. You type it when you add or edit a day. A day starts with 0.
-- **Stops**: click **Stops** on a day to open its list. A day can have up to 12 stops. Each stop has a name (up to 80 characters), the hours spent there (from 0 to 16, in half hours, such as 1.5), and an **Extra stop** tick. Click **Add stop** to add one. Use the arrows to move a stop up or down, **Edit** to change it, and **Delete** to remove it. Each of these saves at once.
+- **Stops**: click **Stops** on a day to open its list. A day can have up to 12 stops. Each stop has a name (up to 80 characters), the hours spent there (from 0 to 16, in half hours, such as 1.5), and an optional **Entry ticket**, and an **Extra stop** tick. Click **Add stop** to add one. Use the arrows to move a stop up or down, **Edit** to change it, and **Delete** to remove it. Each of these saves at once.
+- **Entry ticket**: the rupees for each adult and each child at that stop, in whole rupees, up to 10,000,000. Infants are free. Leave it blank for no ticket. A quote adds the tickets of the stops on the days it includes, so a trip too short to reach that day pays nothing for it, and **Hotel only** has none. Example: Deosai 1,500 and Khunjerab 800 on the trip make 2,300 for each adult and child. The **Entry tickets** line shows it as "Deosai 1,500 + Khunjerab 800 = 2,300 × 3 people". A package option that swaps a day out also takes that day’s tickets out of the prices in the package document. The saved quote keeps its total.
 - **Day total**: the drive hours plus the hours at every stop. For example, 3 hours of driving, about 2 hours at Shangrila and about 1.5 hours at Upper Kachura make 6.5 hours. The **Hours** column shows the total.
 - **Long day** shows when the total is over the comfort limit. **Rushed day** shows when a day has an extra stop. They are only a warning. The comfort limit is on the **Pricing rules** tab, and it starts at 8 hours.
 - **Hotel names**: one line for each place and hotel grade, up to 300 characters. It shows in the price table of the package.
@@ -315,6 +318,8 @@ The text for each day, for each place.
 ![The Stops list of a day](/help/14-stops-drawer.png)
 
 *The Stops list of a day: the day total, each stop with its hours, and Add stop.*
+
+> **اردو نوٹ:** Day plans میں ہر اسٹاپ پر Entry ticket لکھا جا سکتا ہے، یعنی ہر بالغ اور ہر بچے کے لیے روپے۔ شیر خوار بچے مفت ہیں۔ کوٹ میں اس کے دنوں میں آنے والے اسٹاپس کے ٹکٹ Entry tickets کی لائن میں جمع ہو کر لگتے ہیں، روڈ ہو یا ہوائی سفر۔ ہوائی کوٹ میں پرانی Entry رقم پھر نہیں لگتی، لیکن شیر خوار کا اضافی خرچ رہتا ہے۔ ٹکٹ خالی ہو تو کوٹ پہلے جیسی ہی رہتی ہے۔ Hotel only میں ٹکٹ نہیں لگتے۔
 
 ### Package options
 

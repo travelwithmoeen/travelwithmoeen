@@ -6,7 +6,7 @@ import type { SessionUser } from "@/lib/auth/session";
 import { forbidden, type ActionResult } from "@/lib/http/result";
 import { recordActivity } from "@/lib/office/activity";
 import { lockRateNames, ratePlaces, type Transaction } from "@/lib/office/rates";
-import { readHours } from "@/lib/rates";
+import { readAmount, readHours } from "@/lib/rates";
 import { readRecordId } from "@/lib/office/record-id";
 import { DAY_PLAN_LIMITS, DEFAULT_COMFORT_HOURS, DAY_PLAN_PART_LABELS, DAY_PLAN_PARTS, STOP_LIMITS, type DayPlanPart, type DayPlanRow, type DayPlanSection, type DayPlanStop } from "@/lib/package";
 import { GUEST_GRADES } from "@/lib/quote";
@@ -107,7 +107,7 @@ export async function dayPlanRowsFor(reader: typeof db | Transaction, rows: (typ
   return rows.map((row) =>
     toDayPlanRow(
       row,
-      stops.filter((stop) => stop.dayPlanId === row.id).map((stop) => ({ id: stop.id, name: stop.name, hours: stop.hours, extra: stop.extra })),
+      stops.filter((stop) => stop.dayPlanId === row.id).map((stop) => ({ id: stop.id, name: stop.name, hours: stop.hours, extra: stop.extra, ticket: stop.ticket })),
     ),
   );
 }
@@ -237,14 +237,18 @@ async function moveDay(tx: Transaction, actor: SessionUser, formData: FormData):
 }
 
 // T-70 (BR-132): the stops of a day. Each save writes one activity row, kind day_plan, on the day.
-function readStop(formData: FormData): Read<{ name: string; hours: number; extra: boolean }> {
+// T-76 (BR-143): the entry ticket for each adult and child, in rupees within BR-70. Blank is 0.
+function readStop(formData: FormData): Read<{ name: string; hours: number; extra: boolean; ticket: number }> {
   const name = readLine(formData.get("name"), "the stop name", STOP_LIMITS.name);
   if (!name.ok) return name;
   const hours = readHours(formData.get("hours"), "the hours at the stop");
   if (!hours.ok) return hours;
   if (hours.value === null) return { ok: false, error: `Enter the hours at the stop from 0 to ${STOP_LIMITS.maxHours}, in half hours, such as 1.5.` };
   const extra = ["on", "true", "1"].includes(String(formData.get("extra") ?? ""));
-  return { ok: true, value: { name: name.value, hours: hours.value, extra } };
+  const ticketText = String(formData.get("ticket") ?? "").trim();
+  const ticket = ticketText ? readAmount(ticketText) : { ok: true as const, amount: 0 };
+  if (!ticket.ok) return { ok: false, error: ticket.error };
+  return { ok: true, value: { name: name.value, hours: hours.value, extra, ticket: ticket.amount } };
 }
 
 async function stopsOf(reader: typeof db | Transaction, dayId: number) {
