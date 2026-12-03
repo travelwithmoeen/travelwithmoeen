@@ -10,7 +10,7 @@ import { postOfficeForm } from "@/lib/http/office-client";
 import type { ActionResult } from "@/lib/http/result";
 import type { SavedBy } from "@/components/office/activity";
 
-type RuleField = { name: keyof PricingRules; label: string; help: string; unit: "money" | "percent" | "people" };
+type RuleField = { name: keyof PricingRules; label: string; help: string; unit: "money" | "percent" | "people" | "hours" };
 
 const FIELDS: RuleField[] = [
   { name: "guidePerDay", label: "Tour guide, per day", help: "Added for each day of a trip with a guide.", unit: "money" },
@@ -19,6 +19,7 @@ const FIELDS: RuleField[] = [
   { name: "lapInfantFare", label: "Lap infant air fare", help: "For each infant on a lap.", unit: "money" },
   { name: "seatInfantFare", label: "Infant with a seat air fare", help: "For each infant with their own seat.", unit: "money" },
   { name: "peoplePerRoom", label: "People per room", help: "Used for the automatic room count, from 1 to 6.", unit: "people" },
+  { name: "comfortHours", label: "Comfort limit, hours in a day", help: "A day over this many hours shows Long day. From 0 to 16, in half hours, such as 8 or 7.5.", unit: "hours" },
 ];
 
 // BR-87: the pricing rules the quote reads. The server checks every value when you save.
@@ -52,7 +53,7 @@ export function PricingRulesForm({ rules, savedBy }: { rules: PricingRules; save
                 className="input"
                 id={id}
                 name={field.name}
-                inputMode="numeric"
+                inputMode={field.unit === "hours" ? "decimal" : "numeric"}
                 autoComplete="off"
                 defaultValue={rules[field.name]}
                 aria-describedby={helpId(id)}
@@ -72,6 +73,13 @@ export function PricingRulesForm({ rules, savedBy }: { rules: PricingRules; save
                     {input}
                     <span className="affix" aria-hidden="true">
                       %
+                    </span>
+                  </span>
+                ) : field.unit === "hours" ? (
+                  <span className="money">
+                    {input}
+                    <span className="affix" aria-hidden="true">
+                      hours
                     </span>
                   </span>
                 ) : (

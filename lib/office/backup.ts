@@ -6,6 +6,7 @@ import {
   activity,
   airExtras,
   dayPlans,
+  dayPlanStops,
   guestRequests,
   hotelRates,
   jeepLines,
@@ -14,6 +15,7 @@ import {
   packageOptions,
   packageSections,
   photos,
+  placeAirFares,
   placeHotelNames,
   places,
   posts,
@@ -76,6 +78,9 @@ export const BACKUP_TABLES = [
   ["start_cities", startCities],
   // T-58: the package tables. quote_packages points at quotes, which come before it.
   ["day_plans", dayPlans],
+  // T-70: the stops go with their day. place_air_fares is for T-72 and starts empty.
+  ["day_plan_stops", dayPlanStops],
+  ["place_air_fares", placeAirFares],
   ["place_hotel_names", placeHotelNames],
   ["package_options", packageOptions],
   ["package_sections", packageSections],

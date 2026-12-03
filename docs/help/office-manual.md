@@ -4,6 +4,13 @@
 
 ## What's new
 
+### 3 December 2026
+
+- New: each day in **Day plans** now has **Drive hours** and a list of **Stops**. See **Day plans** under **Setting up packages**.
+- New: a day over the comfort limit shows **Long day**, and a day with an extra stop shows **Rushed day**. They show on **Day plans** and on the **Package** tab. You can still save and send such a day.
+- New: the package document lists the stops of each day with their hours, and the total for the day.
+- New: **Pricing rules** has a **Comfort limit, hours in a day** field. It starts at 8.
+
 ### 1 December 2026
 
 - The office manual is now inside the office, under **Help**.
@@ -248,6 +255,8 @@ What each option does:
 
 Options change only the package. The total of the saved quote stays the same.
 
+Above the form, **Day hours** lists each day that has hours, with its total. A day over the comfort limit shows **Long day**, and a day with an extra stop shows **Rushed day**. You can still save and send the package. The package document lists the stops of each day with their hours, such as "Shangrila, about 2 hours", and the total for the day. It does not show the **Extra stop** tick.
+
 ![The package preview with Download PDF and Download Word](/help/06-package-preview.png)
 
 *The Preview. This is what the guest gets. Download PDF and Download Word are at the top.*
@@ -266,11 +275,19 @@ The text for each day, for each place.
 - Each day has a **title** (up to 120 characters), the **overnight** place (up to 60 characters), and up to 6 paragraphs. Each paragraph has a **label**, such as Morning or Afternoon, and its **text**. A day can also have a **priced as** place.
 - **Priced as** decides which hotel rate is used for that night. Example: the Khaplu day is priced as Khaplu, so that night uses the Khaplu rate and the Khaplu hotel names.
 - Every trip has the way out and the way back. The middle days come in order, as many as fit. If the trip is longer than the middle days, the office adds free days.
+- **Drive hours**: the hours of driving that day, from 0 to 16, in half hours, such as 3 or 4.5. You type it when you add or edit a day. A day starts with 0.
+- **Stops**: click **Stops** on a day to open its list. A day can have up to 12 stops. Each stop has a name (up to 80 characters), the hours spent there (from 0 to 16, in half hours, such as 1.5), and an **Extra stop** tick. Click **Add stop** to add one. Use the arrows to move a stop up or down, **Edit** to change it, and **Delete** to remove it. Each of these saves at once.
+- **Day total**: the drive hours plus the hours at every stop. For example, 3 hours of driving, about 2 hours at Shangrila and about 1.5 hours at Upper Kachura make 6.5 hours. The **Hours** column shows the total.
+- **Long day** shows when the total is over the comfort limit. **Rushed day** shows when a day has an extra stop. They are only a warning. The comfort limit is on the **Pricing rules** tab, and it starts at 8 hours.
 - **Hotel names**: one line for each place and hotel grade, up to 300 characters. It shows in the price table of the package.
 
-![The Day plans tab](/help/07-day-plans.png)
+![The Day plans tab with hours and badges](/help/07-day-plans.png)
 
-*Day plans for one place: way out by air, way out by road, then the middle days.*
+*Day plans for one place. The Hours column shows each day's total, with Long day and Rushed day. Click Stops to open the stops of a day.*
+
+![The Stops list of a day](/help/14-stops-drawer.png)
+
+*The Stops list of a day: the day total, each stop with its hours, and Add stop.*
 
 ### Package options
 
@@ -302,7 +319,7 @@ Use the arrows to change the order.
 
 *Fixed sections: the parts at the end of every package, in order.*
 
-> **اردو نوٹ:** پیکج تین ٹیبز سے بنتا ہے: Day plans (ہر دن کا پروگرام اور ہوٹلوں کے نام)، Package options (Autumn، Basho، Relaxed جیسے آپشنز) اور Fixed sections (چیک اِن، ادائیگی، کینسلیشن، ہدایات، رابطہ)۔ انہیں ایک بار سیٹ کریں، پھر ہر پیکج میں خود آ جاتے ہیں۔
+> **اردو نوٹ:** پیکج تین ٹیبز سے بنتا ہے: Day plans (ہر دن کا پروگرام اور ہوٹلوں کے نام)، Package options (Autumn، Basho، Relaxed جیسے آپشنز) اور Fixed sections (چیک اِن، ادائیگی، کینسلیشن، ہدایات، رابطہ)۔ انہیں ایک بار سیٹ کریں، پھر ہر پیکج میں خود آ جاتے ہیں۔ Day plans میں ہر دن کے ڈرائیو کے گھنٹے اور اسٹاپس بھی لکھے جا سکتے ہیں۔ حد (Comfort limit) سے لمبا دن Long day اور اضافی اسٹاپ والا دن Rushed day دکھاتا ہے۔
 
 ## Rates and pricing rules
 
@@ -316,7 +333,7 @@ The tabs under **Rates and quotes** hold the numbers for every quote. When you s
 | Air extras | Islamabad ticket, welcome pack, entry, infant extra, sticker | The air ticket line and the air extra lines |
 | Start cities | For each city: **Road trips** and **Air trips** switches, the air extra, and the long-route extra (after how many days, and how much per vehicle per day) | Which cities a trip can start from, tickets from that city, and long road trips from Lahore |
 | Profit margin | The saved margin, as a whole percent | Every guest quote, and the first margin on an office quote |
-| Pricing rules | Tour guide per day, arrival breakfast, child and infant air fares, people per room, and Dinner and Lunch rates for each grade | The guide, breakfast, meal and ticket lines, and the number of rooms |
+| Pricing rules | Tour guide per day, arrival breakfast, child and infant air fares, people per room, the comfort limit in hours, and Dinner and Lunch rates for each grade | The guide, breakfast, meal and ticket lines, the number of rooms, and which days show **Long day** |
 | Day plans, Package options, Fixed sections | The text of the package | The package document (see Setting up packages) |
 
 To add a new rate, click **Add rate** on the **Hotels** or **Vehicles** tab. To add a new place, click **Add rate** on the **Hotels** tab, type the new name in **Place**, and add its first hotel rate. Then add its vehicle rates on the **Vehicles** tab. To rename a place, click **Rename a place**. The new name is used on every hotel rate, vehicle rate and jeep line of that place, in one save. To add a city that trips start from, click **Add start city** on the **Start cities** tab.

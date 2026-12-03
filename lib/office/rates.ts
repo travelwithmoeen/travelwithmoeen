@@ -22,7 +22,7 @@ import { forbidden, type ActionResult } from "@/lib/http/result";
 import { recordActivity } from "@/lib/office/activity";
 import { readRecordId } from "@/lib/office/record-id";
 import { AIR_RATE_CITY, buildQuote, findStartCity, HOTEL_CHOICE_LABELS, HOTEL_GRADES, readHotelChoice, MAX_COUNT, readMarginPercent, vehicleKey, type DayEdit, type MarginPercent, type NightEdit, type QuoteInput, type TripMode } from "@/lib/quote";
-import { loadCatalog, loadRateDesk, readAmount, readCount, readHotelOnlyDays, readNightEdit } from "@/lib/rates";
+import { loadCatalog, loadRateDesk, readAmount, readCount, readHotelOnlyDays, readHours, readNightEdit } from "@/lib/rates";
 
 export async function loadRateDeskAs(actor: SessionUser) {
   if (!can(actor, "rates.edit")) return forbidden("You cannot read the rates.");
@@ -372,6 +372,9 @@ export async function savePricingRulesAs(actor: SessionUser, formData: FormData)
   const perRoom = readCount(String(formData.get("peoplePerRoom") ?? ""), "the people per room", 1000);
   if (!perRoom.ok) return perRoom;
   if (perRoom.count < 1 || perRoom.count > 6) return { ok: false, error: "Enter 1 to 6 people per room." };
+  // T-70 (BR-133): the comfort limit, in half hours from 0 to 16. A save that does not send it keeps the stored one.
+  const comfort = readHours(formData.get("comfortHours"), "the comfort limit");
+  if (!comfort.ok) return comfort;
   const values = {
     guidePerDay: guide.amount,
     breakfastPerPerson: breakfast.amount,
@@ -379,6 +382,7 @@ export async function savePricingRulesAs(actor: SessionUser, formData: FormData)
     lapInfantFare: lapInfant.amount,
     seatInfantFare: seatInfant.amount,
     peoplePerRoom: perRoom.count,
+    ...(comfort.value === null ? {} : { comfortHours: comfort.value }),
   };
   const [row] = await db.select({ id: pricingRules.id }).from(pricingRules).orderBy(pricingRules.id).limit(1);
   await db.transaction(async (tx) => {

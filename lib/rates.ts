@@ -1,4 +1,5 @@
 import { asc } from "drizzle-orm";
+import { isHalfHour, STOP_LIMITS } from "@/lib/package";
 import { db } from "@/lib/db";
 import { airExtras, hotelRates, jeepLines, mealRates, pricingRules, seasons, startCities, vehicleRates } from "@/lib/db/schema";
 import {
@@ -209,4 +210,15 @@ export async function loadRateDesk() {
     rules: ruleRows[0] ?? null,
     meals,
   };
+}
+
+// T-70 (BR-132): hours are typed as numbers such as 1.5, from 0 to 16 in half hours. A field that was not
+// sent is left out (null), so a save from before T-70 keeps working. A field sent blank or wrong is refused.
+export function readHours(value: FormDataEntryValue | null, label: string): { ok: true; value: number | null } | { ok: false; error: string } {
+  if (value === null) return { ok: true, value: null };
+  const text = String(value).trim();
+  if (!/^\d{1,2}(\.\d)?$/.test(text) || !isHalfHour(Number(text))) {
+    return { ok: false, error: `Enter ${label} from 0 to ${STOP_LIMITS.maxHours}, in half hours, such as 1.5.` };
+  }
+  return { ok: true, value: Number(text) };
 }

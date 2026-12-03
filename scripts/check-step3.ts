@@ -8,14 +8,14 @@ import { and, count, desc, eq, gt, inArray, like, max, sql as dsql } from "drizz
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { db, sql } from "../lib/db";
-import { activity, airExtras as airExtrasTable, dayPlans, guestRequests, hotelRates, jeepLines, loginFailures, mealRates, packageOptions, packageSections, placeHotelNames, pricingRules, photos, places, posts, quoteDays, quoteExtras, quoteNights, quotePackages, quotes, reviews, rolePermissions, roles, seasons, slides, startCities, tourDays, tourPlaces, tours, users, vehicleRates } from "../lib/db/schema";
+import { activity, airExtras as airExtrasTable, dayPlans, dayPlanStops, guestRequests, hotelRates, jeepLines, loginFailures, mealRates, packageOptions, packageSections, placeHotelNames, pricingRules, photos, places, posts, quoteDays, quoteExtras, quoteNights, quotePackages, quotes, reviews, rolePermissions, roles, seasons, slides, startCities, tourDays, tourPlaces, tours, users, vehicleRates } from "../lib/db/schema";
 import type { SessionUser } from "../lib/auth/session";
 import { inferTourPlaceLinks, linkInferredTourPlaces } from "../lib/office/tour-places";
 import { authenticate } from "../lib/auth/authenticate";
 import { createUserAs, removeUserAs } from "../lib/office/users";
 import { officeMediaPath } from "../lib/office/media";
-import { BACKUP_TABLES, readBackupFile } from "../lib/office/backup";
-import { FREE_DAY_LABEL, FREE_DAY_TEXT, freeDayTitle, hotelLine, nightPricePlaces, nightsByOvernight, optionsFor, packageDays, packageExtras, packageMinimumDays, packagePrice, restDayCount, type DayPlanRow, type PackageOption } from "../lib/package";
+import { BACKUP_TABLES, readBackupFile, type BackupFile } from "../lib/office/backup";
+import { dayFlags, dayHours, FREE_DAY_LABEL, FREE_DAY_TEXT, freeDayTitle, hotelLine, hoursText, isHalfHour, nightPricePlaces, nightsByOvernight, optionsFor, packageDays, packageExtras, packageMinimumDays, packagePrice, restDayCount, type DayPlanRow, type PackageOption } from "../lib/package";
 import { loadHelpManual, readHelpManual } from "../lib/help";
 import { renderPackageHtml } from "../lib/package-document";
 import { buildQuote, quoteOptions, type QuoteInput } from "../lib/quote";
@@ -861,6 +861,7 @@ async function assertOfficeRequests(savedIds: number[]) {
     await assertDeskPricing(managerCookie);
     await assertStartCities(editorCookie, managerCookie);
     await assertDayPlans(editorCookie, managerCookie);
+    await assertStopsAndHours(editorCookie, managerCookie);
     await assertPackageOptions(editorCookie, managerCookie);
     await assertPackageSections(editorCookie, managerCookie);
     assertPackagePriceRules();
@@ -2338,7 +2339,7 @@ function assertPackagePriceRules() {
     const price = packagePrice(total, payers);
     if (price.total !== rounded || price.perPerson !== perPerson) throw new Error(`packagePrice(${total}, ${payers}) gave ${price.total} and ${price.perPerson}.`);
   }
-  const day = (overnight: string, pricePlace: string) => ({ day: 0, title: "", overnight, pricePlace, sections: [], free: false });
+  const day = (overnight: string, pricePlace: string) => ({ day: 0, title: "", overnight, pricePlace, sections: [], free: false, driveHours: 0, stops: [] });
   const days = [day("Skardu", "Skardu Valley"), day("Khaplu", "Khaplu"), day("Skardu", "Skardu Valley"), day("Skardu", "Skardu Valley"), day("End of services", "Skardu Valley")];
   if (JSON.stringify(nightPricePlaces(days)) !== JSON.stringify(["Skardu Valley", "Khaplu", "Skardu Valley", "Skardu Valley"])) throw new Error("The night priced-as places are wrong.");
   if (JSON.stringify(nightsByOvernight(days)) !== JSON.stringify([{ place: "Skardu", nights: 3 }, { place: "Khaplu", nights: 1 }])) throw new Error("The nights by overnight place are wrong.");
@@ -3744,13 +3745,11 @@ function sortedRows(rows: Record<string, unknown>[]) {
   return rows.map((row) => JSON.stringify(row)).sort();
 }
 
-// T-44: a backup restores into a copy database with every table and row, tours included. It runs
-// the real npm run db:restore on a copy made for this check, then removes the copy.
-async function assertBackupRestoresIntoCopy() {
+// Restores a backup file into a copy database made for the check, with the real npm run db:restore, runs
+// the checks on the copy, then removes the copy.
+async function restoreIntoCopy(file: BackupFile, run: (copy: ReturnType<typeof drizzle>, copySql: postgres.Sql) => Promise<void>) {
   const copyUrl = new URL(process.env.DATABASE_URL ?? "");
   copyUrl.pathname = `/${RESTORE_COPY}`;
-  const file = await readBackupFile();
-  if (file.tables.tours.length === 0) throw new Error("The backup has no tours to restore.");
   // The file holds logins, so it is readable only by this user and removed at the end.
   const folder = mkdtempSync(path.join(os.tmpdir(), "twm-restore-check-"));
   const filePath = path.join(folder, "backup.json");
@@ -3767,7 +3766,20 @@ async function assertBackupRestoresIntoCopy() {
       const reason = restored.output.split("\n").find((line) => /(Error|error):/.test(line) && !line.trim().startsWith("at ")) ?? restored.output.slice(-300);
       throw new Error(`The backup did not restore into a copy database: ${reason.trim()}`);
     }
-    const copy = drizzle(copySql);
+    await run(drizzle(copySql), copySql);
+  } finally {
+    await copySql.end({ timeout: 5 });
+    await sql.unsafe(`drop database if exists ${RESTORE_COPY} with (force)`);
+    rmSync(folder, { recursive: true, force: true });
+  }
+}
+
+// T-44: a backup restores into a copy database with every table and row, tours included. T-70 runs it
+// again with the stops in the file.
+async function assertBackupRestoresIntoCopy(given?: BackupFile) {
+  const file = given ?? (await readBackupFile());
+  if (file.tables.tours.length === 0) throw new Error("The backup has no tours to restore.");
+  await restoreIntoCopy(file, async (copy, copySql) => {
     for (const [name, table] of BACKUP_TABLES) {
       const backedUp = sortedRows(JSON.parse(JSON.stringify(file.tables[name])));
       const inCopy = sortedRows(JSON.parse(JSON.stringify(await copy.select().from(table))));
@@ -3787,11 +3799,7 @@ async function assertBackupRestoresIntoCopy() {
     if (!["photos", "reviews", "slides", "users"].every((name) => sequenced.includes(name))) {
       throw new Error(`After a restore, these tables have an id sequence: ${sequenced.join(", ")}.`);
     }
-  } finally {
-    await copySql.end({ timeout: 5 });
-    await sql.unsafe(`drop database if exists ${RESTORE_COPY} with (force)`);
-    rmSync(folder, { recursive: true, force: true });
-  }
+  });
 }
 
 // T-58 (BR-105, BR-106, BR-111, BR-116, design section 15): the days a package is built from, and
@@ -3808,6 +3816,8 @@ function assertPackageDaysRules() {
     overnight,
     pricePlace,
     sections: section(`${title} from {ORIGIN}.`),
+    driveHours: 0,
+    stops: [],
   });
   const plans: DayPlanRow[] = [
     plan(1, "out_air", 0, "Fly {ORIGIN} to Skardu", "Skardu"),
@@ -3905,7 +3915,7 @@ function assertPackageDaysRules() {
   if (hotelLine(five.days, "Deluxe", names) !== "Hotel Himalaya – Kesar Place Skardu") throw new Error("A place the trip does not stay at is in the hotel line.");
 }
 
-type DayPlanReply = { ok?: boolean; error?: string; desk?: { places: string[]; place: string | null; days: DayPlanRow[]; hotelNames: { grade: string; names: string }[] } };
+type DayPlanReply = { ok?: boolean; error?: string; desk?: { places: string[]; place: string | null; days: DayPlanRow[]; hotelNames: { grade: string; names: string }[]; comfortHours: number } };
 
 async function dayPlansGet(query: string, cookie: string) {
   const response = await fetch(`${siteBase()}/api/office/day-plans${query}`, { headers: cookie ? { cookie } : {} });
@@ -4104,6 +4114,286 @@ async function assertDayPlans(editorCookie: string, managerCookie: string) {
   }
 }
 
+// T-70 (BR-132 to BR-134, BR-138, design section 19): the hours rules, without the database.
+function assertStopRules() {
+  const stop = (hours: number, extra = false) => ({ hours, extra });
+  if (hoursText(0.5, true) !== "about half an hour" || hoursText(1, true) !== "about 1 hour" || hoursText(1.5, true) !== "about 1.5 hours" || hoursText(2, true) !== "about 2 hours") {
+    throw new Error("The hours text is not 'about half an hour', 'about 1 hour', 'about 1.5 hours', and 'about 2 hours'.");
+  }
+  if (hoursText(6.5) !== "6.5 hours" || hoursText(0.5) !== "half an hour" || hoursText(0) !== "0 hours") throw new Error("The plain hours text is wrong.");
+  for (const bad of [0.3, 16.5, -1, 17, Number.NaN]) if (isHalfHour(bad)) throw new Error(`${bad} hours were accepted.`);
+  for (const good of [0, 0.5, 1, 1.5, 16]) if (!isHalfHour(good)) throw new Error(`${good} hours were refused.`);
+  // BR-132: 3 hours driving, about 2 at Shangrila, and about 1.5 at Upper Kachura make 6.5.
+  if (dayHours({ driveHours: 3, stops: [stop(2), stop(1.5)] }) !== 6.5) throw new Error("A 3 hour drive and stops of 2 and 1.5 hours are not 6.5 hours.");
+  if (dayHours({ driveHours: 0, stops: [] }) !== 0) throw new Error("A day with no hours has a total.");
+  // BR-133: Long day is over the limit, not at it. Rushed day is any extra stop.
+  const skardu = { driveHours: 3, stops: [stop(2), stop(1.5), stop(1)] };
+  const flags = (day: { driveHours: number; stops: { hours: number; extra: boolean }[] }, limit: number) => JSON.stringify(dayFlags(day, limit));
+  if (flags(skardu, 8) !== '{"long":false,"rushed":false}') throw new Error("A 7.5 hour day is Long or Rushed at an 8 hour limit.");
+  if (flags(skardu, 7) !== '{"long":true,"rushed":false}') throw new Error("A 7.5 hour day is not Long at a 7 hour limit.");
+  if (flags({ driveHours: 4, stops: [stop(2), stop(2)] }, 8) !== '{"long":false,"rushed":false}') throw new Error("An 8 hour day is Long at an 8 hour limit.");
+  if (flags({ driveHours: 1, stops: [stop(1, true)] }, 8) !== '{"long":false,"rushed":true}') throw new Error("A day with an extra stop is not Rushed.");
+  // packageDays carries the drive hours and stops of a day plan, and a free day has none.
+  const plan = (id: number, part: DayPlanRow["part"], position: number, title: string, driveHours: number, stops: DayPlanRow["stops"]): DayPlanRow => ({
+    id, place: "T70 Rules Place", part, position, title, overnight: "Town", pricePlace: null, sections: [], driveHours, stops,
+  });
+  const built = packageDays(
+    { place: "T70 Rules Place", mode: "road", days: 4, startCity: "Lahore" },
+    [plan(1, "out_road", 0, "Out", 5, []), plan(2, "middle", 0, "Middle", 3, [{ id: 1, name: "Shangrila from {ORIGIN}", hours: 2, extra: false }]), plan(3, "back_road", 0, "Back", 4, [])],
+    [],
+    [],
+  );
+  if (!built.ok || built.days.length !== 4) throw new Error("The T70 rules trip did not build 4 days.");
+  const [out, middle, free] = built.days;
+  if (out.driveHours !== 5 || middle.driveHours !== 3 || middle.stops.map((item) => `${item.name} ${item.hours}`).join() !== "Shangrila from Lahore 2") throw new Error("A package day lost its drive hours or its stops.");
+  if (free.driveHours !== 0 || free.stops.length !== 0 || !free.free) throw new Error("A free day has drive hours or stops.");
+}
+
+type StopsReply = { ok?: boolean; error?: string; dayNotes?: { day: number; title: string; hours: number; long: boolean; rushed: boolean }[]; comfortHours?: number };
+
+// T-70: the stops and hours of a day plan, through the routes. The Skardu Valley example of the T-70 row:
+// a middle day with 3 drive hours and stops of 2, 1.5, and 1 hours, which is moved, changed, and deleted.
+async function assertStopsAndHours(editorCookie: string, managerCookie: string) {
+  assertStopRules();
+  const place = "Skardu Valley";
+  const stamp = Date.now();
+  const before = (await db.select({ id: dayPlans.id }).from(dayPlans)).map((row) => row.id);
+  const [rules] = await db.select().from(pricingRules).limit(1);
+  if (!rules) throw new Error("The pricing rules are not stored.");
+  if (rules.comfortHours !== 8) throw new Error(`The comfort limit starts at ${rules.comfortHours}, not 8.`);
+  const current = {
+    guidePerDay: rules.guidePerDay,
+    breakfastPerPerson: rules.breakfastPerPerson,
+    childFarePercent: rules.childFarePercent,
+    lapInfantFare: rules.lapInfantFare,
+    seatInfantFare: rules.seatInfantFare,
+    peoplePerRoom: rules.peoplePerRoom,
+  };
+  const testPlace = `T70 Place ${stamp}`;
+  const renamedPlace = `T70 Renamed ${stamp}`;
+  const made: number[] = [];
+  const middleTitle = `T70 Skardu middle ${stamp}`;
+  const where = `day ${middleTitle}, ${place}, middle days`;
+  const hoursError = (label: string) => `Enter ${label} from 0 to 16, in half hours, such as 1.5.`;
+  const stored = async () => JSON.stringify([await db.select().from(dayPlans).orderBy(dayPlans.id), await db.select().from(dayPlanStops).orderBy(dayPlanStops.id), await db.select().from(pricingRules)]);
+  // A good save writes one activity row. A refused save changes no day, stop, or rule and writes no row.
+  const saves = async (form: FormData, cookie: string, status: number, what: string, error?: string, path = "/api/office/day-plans") => {
+    const rowsBefore = await activityCount();
+    const snapshot = await stored();
+    const result = await officePost(path, form, cookie);
+    if (result.status !== status) throw new Error(`${what} returned ${result.status}, not ${status}: ${result.body.error ?? ""}`);
+    if (error && result.body.error !== error) throw new Error(`${what} said "${result.body.error ?? ""}", not "${error}".`);
+    const written = (await activityCount()) - rowsBefore;
+    if (written !== (status === 200 ? 1 : 0)) throw new Error(`${what} wrote ${written} activity rows.`);
+    if (status !== 200 && (await stored()) !== snapshot) throw new Error(`${what} changed a stored day, stop, or rule.`);
+    return result;
+  };
+  const lastActivity = async () => (await db.select().from(activity).orderBy(desc(activity.id)).limit(1))[0];
+  const dayAdd = (part: string, title: string, driveHours: string | number) => dayForm({ action: "add", place, part, title, overnight: "Skardu", driveHours }, [["Morning", `${title}.`]]);
+  const stopForm = (action: string, values: Record<string, string | number>) => formOf({ action, ...values });
+  const stopsOf = async (dayId: number) => db.select().from(dayPlanStops).where(eq(dayPlanStops.dayPlanId, dayId)).orderBy(dayPlanStops.position, dayPlanStops.id);
+  const names = async (dayId: number) => (await stopsOf(dayId)).map((row) => row.name).join(", ");
+  const inOrder = async (dayId: number) => (await stopsOf(dayId)).every((row, index) => row.position === index);
+  const deskDay = async (id: number) => (await dayPlansGet(`?place=${encodeURIComponent(place)}`, managerCookie)).body.desk?.days.find((row) => row.id === id);
+  // The table row of the test day, so a day already in the place, with its own badges, does not count.
+  const dayPage = async () => {
+    const html = (await officePage(`/office/rates/day-plans?place=${encodeURIComponent(place)}`, managerCookie)).html.replace(/<!-- -->/g, "");
+    const row = html.split("<tr").find((part) => part.includes(middleTitle));
+    if (!row) throw new Error("The Day plans page does not list the test day.");
+    return row.split("</tr>")[0];
+  };
+  const setComfort = (value: string) => officePost("/api/office/rates", rulesForm({ ...current, comfortHours: value }), managerCookie);
+  const addStop = (dayId: number, name: string, hours: string | number, what = `Adding the stop ${name}`) => saves(stopForm("stop_add", { dayId, name, hours }), managerCookie, 200, what);
+
+  try {
+    // The way out and the way back, so the middle day is part of a Skardu Valley road package.
+    await saves(dayAdd("out_road", `T70 Out ${stamp}`, 4), managerCookie, 200, "The way out day");
+    await saves(dayAdd("back_road", `T70 Back ${stamp}`, 5), managerCookie, 200, "The way back day");
+
+    // Drive hours of 0.3, 16.5, -1, a word, a blank, and 1.25 are refused. A good value is stored, and a
+    // save that does not send it keeps it.
+    for (const bad of ["0.3", "16.5", "-1", "abc", "", "1.25"]) {
+      await saves(dayAdd("middle", middleTitle, bad), managerCookie, 400, `A day with drive hours of "${bad}"`, hoursError("the drive hours"));
+    }
+    await saves(dayAdd("middle", middleTitle, 3), managerCookie, 200, "The Skardu middle day with 3 drive hours");
+    const [day] = await db.select().from(dayPlans).where(eq(dayPlans.title, middleTitle));
+    if (!day || day.driveHours !== 3 || day.place !== place || day.part !== "middle") throw new Error(`The middle day is stored as ${JSON.stringify(day)}.`);
+    await saves(dayForm({ action: "update", id: day.id, title: middleTitle, overnight: "Skardu" }), managerCookie, 200, "A day save with no drive hours");
+    if ((await deskDay(day.id))?.driveHours !== 3) throw new Error("A day save with no drive hours changed them.");
+
+    // An Editor is refused, and so is a bad stop, each with its message and no change.
+    await saves(stopForm("stop_add", { dayId: day.id, name: "Editor stop", hours: 1 }), editorCookie, 403, "An Editor's stop add");
+    for (const bad of ["0.3", "16.5", "-1", "abc", "", "17"]) {
+      await saves(stopForm("stop_add", { dayId: day.id, name: "Bad hours", hours: bad }), managerCookie, 400, `A stop of "${bad}" hours`, hoursError("the hours at the stop"));
+    }
+    await saves(stopForm("stop_add", { dayId: day.id, name: "   ", hours: 1 }), managerCookie, 400, "A stop with a blank name", "Enter the stop name.");
+    await saves(stopForm("stop_add", { dayId: day.id, name: "n".repeat(81), hours: 1 }), managerCookie, 400, "A stop name of 81 characters", "Enter the stop name of 80 characters or less.");
+    await saves(stopForm("stop_add", { dayId: 999999, name: "Nowhere", hours: 1 }), managerCookie, 400, "A stop on a missing day", "That day was not found.");
+    await saves(stopForm("stop_add", { dayId: "abc", name: "Nowhere", hours: 1 }), managerCookie, 400, "A stop on a bad day id", "That day was not found.");
+    await saves(stopForm("stop_update", { id: 999999, name: "Nowhere", hours: 1 }), managerCookie, 400, "A change to a missing stop", "That stop was not found.");
+
+    // The three stops: 2, 1.5, and 1 hours. Each save writes one activity row on the day.
+    await addStop(day.id, "Shangrila", 2);
+    const added = await lastActivity();
+    if (added?.area !== "rates" || added.kind !== "day_plan" || added.recordId !== String(day.id) || added.text !== `Added stop Shangrila to ${where}`) throw new Error(`The stop add activity row is ${JSON.stringify(added)}.`);
+    await addStop(day.id, "Upper Kachura", "1.5");
+    await addStop(day.id, "Sheosar", 1);
+    if ((await names(day.id)) !== "Shangrila, Upper Kachura, Sheosar" || !(await inOrder(day.id))) throw new Error("The three stops are not stored in order.");
+    const total = async () => {
+      const row = await deskDay(day.id);
+      if (!row) throw new Error("The day is not on the Day plans route.");
+      return { row, hours: dayHours(row), flags: dayFlags(row, rules.comfortHours) };
+    };
+    let now = await total();
+    if (now.row.stops.length !== 3 || now.hours !== 7.5 || now.flags.long || now.flags.rushed) throw new Error(`The day shows ${now.hours} hours, ${JSON.stringify(now.flags)}.`);
+    let page = await dayPage();
+    if (!page.includes("7.5 hours") || page.includes("Long day") || page.includes("Rushed day")) throw new Error("The Day plans page does not show 7.5 hours with no badge.");
+
+    // BR-133: the comfort limit is a pricing rule in half hours. At 7, the 7.5 hour day is a Long day. A bad value
+    // is refused, and an Editor still cannot save the rules.
+    for (const bad of ["7.3", "16.5", "-1", "abc", ""]) {
+      await saves(rulesForm({ ...current, comfortHours: bad }), managerCookie, 400, `A comfort limit of "${bad}"`, hoursError("the comfort limit"), "/api/office/rates");
+    }
+    await saves(rulesForm({ ...current, comfortHours: 7 }), editorCookie, 403, "An Editor's comfort limit", undefined, "/api/office/rates");
+    if ((await setComfort("7")).status !== 200) throw new Error("A Manager could not set the comfort limit to 7.");
+    if ((await dayPlansGet(`?place=${encodeURIComponent(place)}`, managerCookie)).body.desk?.comfortHours !== 7) throw new Error("The Day plans route does not give the comfort limit of 7.");
+    page = await dayPage();
+    if (!page.includes("Long day") || !page.includes("7.5 hours")) throw new Error("With a comfort limit of 7, the 7.5 hour day is not a Long day.");
+    const rulesPage = (await officePage("/office/rates/rules", managerCookie)).html.replace(/<!-- -->/g, "");
+    if (!rulesPage.includes('name="comfortHours"') || !rulesPage.includes("Comfort limit, hours in a day") || !rulesPage.includes('value="7"')) throw new Error("The Pricing rules tab does not show the comfort limit of 7.");
+    if ((await setComfort("8")).status !== 200) throw new Error("A Manager could not set the comfort limit back to 8.");
+    if ((await dayPage()).includes("Long day")) throw new Error("With a comfort limit of 8, the 7.5 hour day is still a Long day.");
+
+    // Move the last stop up, then the order is numbered again from 0. The first cannot go up, nor the last down.
+    const [shangrila, , sheosar] = await stopsOf(day.id);
+    await saves(stopForm("stop_move", { id: sheosar.id, direction: "up" }), managerCookie, 200, "Moving a stop up");
+    if ((await names(day.id)) !== "Shangrila, Sheosar, Upper Kachura" || !(await inOrder(day.id))) throw new Error(`After a move, the stops are ${await names(day.id)}.`);
+    const moved = await lastActivity();
+    if (moved?.kind !== "day_plan" || moved.text !== `Moved stop Sheosar up to stop 2, ${where}`) throw new Error(`The stop move activity row is ${moved?.text}.`);
+    await saves(stopForm("stop_move", { id: shangrila.id, direction: "up" }), managerCookie, 400, "Moving the first stop up", "That stop is already first.");
+    const last = (await stopsOf(day.id)).at(-1);
+    await saves(stopForm("stop_move", { id: last?.id ?? 0, direction: "down" }), managerCookie, 400, "Moving the last stop down", "That stop is already last.");
+    await saves(stopForm("stop_move", { id: shangrila.id, direction: "sideways" }), managerCookie, 400, "A stop move with no direction", "Choose up or down.");
+
+    // Change Sheosar from 1 to 2 hours: 3 + 2 + 2 + 1.5 is 8.5, so the day is a Long day at the limit of 8.
+    await saves(stopForm("stop_update", { id: sheosar.id, name: "Sheosar", hours: 2 }), managerCookie, 200, "Changing a stop");
+    const changed = await lastActivity();
+    if (changed?.text !== `Changed stop Sheosar, ${where}`) throw new Error(`The stop change activity row is ${changed?.text}.`);
+    await saves(stopForm("stop_update", { id: sheosar.id, name: "Sheosar", hours: "0.3" }), managerCookie, 400, "A stop changed to 0.3 hours", hoursError("the hours at the stop"));
+    now = await total();
+    if (now.hours !== 8.5 || !now.flags.long || now.flags.rushed) throw new Error(`After the change, the day shows ${now.hours} hours, ${JSON.stringify(now.flags)}.`);
+    page = await dayPage();
+    if (!page.includes("Long day") || !page.includes("8.5 hours") || page.includes("Rushed day")) throw new Error("The Day plans page does not show 8.5 hours as a Long day.");
+    // An extra stop makes the day Rushed.
+    const kachura = (await stopsOf(day.id)).find((row) => row.name === "Upper Kachura");
+    await saves(stopForm("stop_update", { id: kachura?.id ?? 0, name: "Upper Kachura", hours: 1.5, extra: "on" }), managerCookie, 200, "Marking a stop extra");
+    page = await dayPage();
+    if (!page.includes("Rushed day") || !page.includes("Long day")) throw new Error("The Day plans page does not show Long day and Rushed day.");
+
+    // A 0.5 hour stop and a 0 hour stop, for the document. The day is now 9 hours.
+    await addStop(day.id, "Quick photo", 0.5);
+    await addStop(day.id, "Roadside view", 0);
+
+    // The Package tab and the document, for a saved 3 day Skardu Valley road quote.
+    const dayCount = await db.select({ part: dayPlans.part }).from(dayPlans).where(eq(dayPlans.place, place));
+    const tripDays = dayCount.filter((row) => ["out_road", "middle", "back_road"].includes(row.part)).length;
+    const saved = await officePost("/api/office/rates", formOf({ kind: "quote", place, startCity: "Islamabad", mode: "road", days: String(tripDays), adults: "2", children: "0", lapInfants: "0", seatInfants: "0", grade: "Deluxe", vehicle: "Gli Car", seasonPercent: "20" }), managerCookie);
+    if (saved.status !== 200 || !saved.body.href) throw new Error(`The Skardu Valley quote save was refused: ${saved.body.error ?? saved.status}.`);
+    const quoteId = Number(saved.body.href.split("/").at(-1));
+    made.push(quoteId);
+    const quoteGet = async (cookie: string) => {
+      const response = await fetch(`${siteBase()}/api/office/quotes/${quoteId}`, { headers: { cookie } });
+      return { status: response.status, body: (await response.json().catch(() => ({}))) as StopsReply };
+    };
+    if ((await quoteGet(editorCookie)).status !== 403) throw new Error("An Editor read the saved quote's package tab data.");
+    const notes = async () => (await quoteGet(managerCookie)).body.dayNotes ?? [];
+    let note = (await notes()).find((row) => row.title === middleTitle);
+    if (!note || note.hours !== 9 || !note.long || !note.rushed) throw new Error(`The Package tab data for the middle day is ${JSON.stringify(note)}.`);
+    const outNote = (await notes()).find((row) => row.title === `T70 Out ${stamp}`);
+    if (!outNote || outNote.hours !== 4 || outNote.long || outNote.rushed) throw new Error(`The Package tab data for the way out is ${JSON.stringify(outNote)}.`);
+    const packagePage = (await officePage(`/office/rates/quotes/${quoteId}?tab=package`, managerCookie)).html.replace(/<!-- -->/g, "");
+    if (!packagePage.includes("Day hours") || !packagePage.includes("Long day") || !packagePage.includes("Rushed day") || !packagePage.includes("9 hours")) throw new Error("The Package tab does not show the Long day and Rushed day.");
+    // The comfort limit changes which days are Long on this screen too, and the day stays saveable.
+    await setComfort("10");
+    note = (await notes()).find((row) => row.title === middleTitle);
+    if (!note || note.long || !note.rushed) throw new Error(`With a comfort limit of 10, the Package tab data is ${JSON.stringify(note)}.`);
+    await setComfort("8");
+    const document = await fetch(`${siteBase()}/api/office/quotes/${quoteId}/package`, { headers: { cookie: managerCookie } });
+    const html = (await document.text()).replace(/<!-- -->/g, "");
+    if (document.status !== 200) throw new Error(`The package document returned ${document.status}.`);
+    const stopsLine = "Shangrila, about 2 hours · Sheosar, about 2 hours · Upper Kachura, about 1.5 hours · Quick photo, about half an hour · Roadside view";
+    if (!html.includes(stopsLine)) throw new Error("The package document does not list the stops with their hours.");
+    // Each day is one table row of the document. Only the test days are read, so a day already in the place does not count.
+    const docRow = (title: string) => {
+      const row = html.split("<tr").find((part) => part.includes(title));
+      if (!row) throw new Error(`The package document has no day ${title}.`);
+      return row.split("</tr>")[0];
+    };
+    const middleRow = docRow(middleTitle);
+    if (html.includes("Roadside view, about") || !middleRow.includes("About 9 hours") || (middleRow.match(/>Stops</g) ?? []).length !== 1) throw new Error("A 0 hour stop shows hours, or the day total or the Stops line is missing.");
+    if (/rushed|extra stop/i.test(html)) throw new Error("The package document shows the Extra mark.");
+    for (const title of [`T70 Out ${stamp}`, `T70 Back ${stamp}`]) {
+      const row = docRow(title);
+      if (row.includes(">Stops<") || row.includes("About ")) throw new Error(`The day ${title} has no stops but shows a Stops line or a total.`);
+    }
+
+    // A stop is deleted, and the rest are numbered again.
+    await saves(stopForm("stop_delete", { id: (await stopsOf(day.id)).find((row) => row.name === "Roadside view")?.id ?? 0 }), managerCookie, 200, "Deleting a stop");
+    const deleted = await lastActivity();
+    if (deleted?.text !== `Deleted stop Roadside view, ${where}` || !(await inOrder(day.id)) || (await names(day.id)) !== "Shangrila, Sheosar, Upper Kachura, Quick photo") throw new Error(`After a delete, the stops are ${await names(day.id)}.`);
+    await saves(stopForm("stop_delete", { id: 999999 }), managerCookie, 400, "Deleting a missing stop", "That stop was not found.");
+
+    // Twelve stops fit, and the 13th is refused.
+    for (let number = 5; number <= 12; number += 1) await addStop(day.id, `T70 stop ${number}`, 0.5, `Adding stop ${number}`);
+    await saves(stopForm("stop_add", { dayId: day.id, name: "The 13th", hours: 1 }), managerCookie, 400, "A 13th stop", "A day can have up to 12 stops.");
+    if ((await stopsOf(day.id)).length !== 12) throw new Error("The day does not have 12 stops.");
+
+    // BR-90: renaming a rate place keeps its day plans, with their drive hours and stops.
+    await db.insert(hotelRates).values({ place: testPlace, startCity: "Air", grade: "Deluxe", twin: 1000, triple: 1200 });
+    await saves(dayForm({ action: "add", place: testPlace, part: "middle", title: `T70 Rename day ${stamp}`, overnight: "Town", driveHours: "2.5" }), managerCookie, 200, "A day for the place to rename");
+    const [renameDay] = await db.select().from(dayPlans).where(eq(dayPlans.title, `T70 Rename day ${stamp}`));
+    await addStop(renameDay.id, "Rename stop", 1.5);
+    const rename = await officePost("/api/office/rates", formOf({ kind: "place_rename", place: testPlace, name: renamedPlace }), managerCookie);
+    if (rename.status !== 200) throw new Error(`Renaming the test place returned ${rename.status}: ${rename.body.error ?? ""}`);
+    const [afterRename] = await db.select().from(dayPlans).where(eq(dayPlans.id, renameDay.id));
+    const keptStops = await stopsOf(renameDay.id);
+    if (afterRename?.place !== renamedPlace || afterRename.driveHours !== 2.5 || keptStops.length !== 1 || keptStops[0].name !== "Rename stop" || keptStops[0].hours !== 1.5) {
+      throw new Error(`After a rename, the day is ${JSON.stringify(afterRename)} with the stops ${JSON.stringify(keptStops)}.`);
+    }
+
+    // A backup with the stops restores into a copy. A backup from before T-70, with no stops, no air fares, no
+    // drive hours, no comfort limit, and no styles, restores with the starting values.
+    const file = await readBackupFile();
+    if ((file.tables.day_plan_stops?.length ?? 0) < 13 || !Array.isArray(file.tables.place_air_fares)) throw new Error("The backup does not hold the stops.");
+    await assertBackupRestoresIntoCopy(file);
+    const old = JSON.parse(JSON.stringify(file)) as BackupFile;
+    delete old.tables.day_plan_stops;
+    delete old.tables.place_air_fares;
+    for (const row of old.tables.day_plans) delete row.driveHours;
+    for (const row of old.tables.pricing_rules) delete row.comfortHours;
+    for (const row of old.tables.tours) delete row.style;
+    for (const row of old.tables.quote_packages) delete row.style;
+    await restoreIntoCopy(old, async (copy) => {
+      const copyDays = await copy.select().from(dayPlans);
+      if (copyDays.length !== file.tables.day_plans.length || copyDays.some((row) => row.driveHours !== 0)) throw new Error("A backup from before T-70 did not restore its days with 0 drive hours.");
+      if ((await copy.select().from(dayPlanStops)).length !== 0) throw new Error("A backup from before T-70 restored stops.");
+      const [copyRules] = await copy.select().from(pricingRules);
+      if (copyRules?.comfortHours !== 8) throw new Error("A backup from before T-70 did not restore a comfort limit of 8.");
+      if ((await copy.select({ style: tours.style }).from(tours)).some((row) => row.style !== null)) throw new Error("A backup from before T-70 restored a tour style.");
+    });
+
+    // Deleting the day deletes its stops, with one activity row.
+    await saves(dayForm({ action: "delete", id: day.id }), managerCookie, 200, "Deleting the middle day");
+    if ((await stopsOf(day.id)).length !== 0) throw new Error("A deleted day kept its stops.");
+  } finally {
+    if (made.length > 0) await db.delete(quotes).where(inArray(quotes.id, made));
+    const added = (await db.select({ id: dayPlans.id }).from(dayPlans)).map((row) => row.id).filter((id) => !before.includes(id));
+    if (added.length > 0) await db.delete(dayPlans).where(inArray(dayPlans.id, added));
+    await db.delete(hotelRates).where(inArray(hotelRates.place, [testPlace, renamedPlace]));
+    await db.update(pricingRules).set({ comfortHours: rules.comfortHours });
+  }
+}
+
 // T-59 (BR-107, design section 15, the lead's answers of 25 November 2026): the option rules in
 // packageDays, without the database.
 function assertPackageOptionRules() {
@@ -4118,6 +4408,8 @@ function assertPackageOptionRules() {
     overnight,
     pricePlace,
     sections: [{ label: "Morning", text: `${title}.` }],
+    driveHours: 0,
+    stops: [],
   });
   const middleTitles = ["Shigar", "Deosai National Park", "Khaplu", "Upper Kachura", "Satpara", "Manthoka"];
   const plans: DayPlanRow[] = [day("out_air", 0, "Fly {ORIGIN} to Skardu"), ...middleTitles.map((title, index) => day("middle", index, title, title === "Khaplu" ? "Khaplu" : "Skardu", title === "Khaplu" ? "T59 Khaplu" : null))];
@@ -4313,7 +4605,7 @@ async function assertPackageOptions(editorCookie: string, managerCookie: string)
     await saves(optionForm({ action: "move", id: order[0].id, direction: "up" }), managerCookie, 400, "Moving the first option up", "That option is already first.");
 
     // With the stored days and options, the package shows Basho only with the swap ticked.
-    const storedPlans = (await db.select().from(dayPlans).where(eq(dayPlans.place, place))).map((row) => ({ ...row, sections: row.sections }));
+    const storedPlans = (await db.select().from(dayPlans).where(eq(dayPlans.place, place))).map((row) => ({ ...row, sections: row.sections, stops: [] }));
     const storedOptions = (await db.select().from(packageOptions)).map((row) => ({ ...row, dayOne: row.dayOne ?? null }));
     const real = (ticked: number[]) => packageDays({ place, mode: "air", days: 5, startCity: "Lahore" }, storedPlans, storedOptions, ticked);
     const plainTitles = real([]);

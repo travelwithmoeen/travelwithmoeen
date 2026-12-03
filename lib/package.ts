@@ -7,6 +7,9 @@ import type { TripMode } from "@/lib/quote";
 export type DayPlanPart = "out_air" | "out_road" | "middle" | "back_air" | "back_road";
 export type DayPlanSection = { label: string; text: string };
 
+// T-70 (BR-132): a stop of a day, with the hours spent there. Extra marks a stop that makes the day Rushed.
+export type DayPlanStop = { id: number; name: string; hours: number; extra: boolean };
+
 export const DAY_PLAN_PARTS: readonly DayPlanPart[] = ["out_air", "out_road", "middle", "back_air", "back_road"];
 
 export const DAY_PLAN_PART_LABELS: Record<DayPlanPart, string> = {
@@ -28,6 +31,35 @@ export const DAY_PLAN_LIMITS = {
   hotelNames: 300,
 } as const;
 
+// T-70 (BR-132): up to 12 stops a day, a name of 1 to 80 characters, and hours from 0 to 16 in half
+// hours. The comfort limit (BR-133) is typed the same way and starts at 8.
+export const STOP_LIMITS = { stops: 12, name: 80, maxHours: 16 } as const;
+export const DEFAULT_COMFORT_HOURS = 8;
+
+export function isHalfHour(hours: number) {
+  return Number.isFinite(hours) && hours >= 0 && hours <= STOP_LIMITS.maxHours && Number.isInteger(hours * 2);
+}
+
+// The one place hours become words (BR-134): 0.5 is "half an hour", 1 is "1 hour", 1.5 is "1.5 hours". With
+// about, they read "about half an hour" and "about 1 hour", as the document prints them.
+export function hoursText(hours: number, about = false) {
+  const words = hours === 0.5 ? "half an hour" : hours === 1 ? "1 hour" : `${hours} hours`;
+  return about ? `about ${words}` : words;
+}
+
+// T-70 (BR-132): a day's total is its drive hours plus the hours at every stop. A day with neither
+// stops nor drive hours has none to show.
+export function dayHours(day: { driveHours: number; stops: { hours: number }[] }) {
+  return day.driveHours + day.stops.reduce((sum, stop) => sum + stop.hours, 0);
+}
+
+// T-70 (BR-133): Long day when the total is over the comfort limit, Rushed day when a stop is extra.
+// The office can still save and send such a day. The Day plans screen, the Package tab, and the
+// document all use this.
+export function dayFlags(day: { driveHours: number; stops: { hours: number; extra: boolean }[] }, comfortHours: number) {
+  return { long: dayHours(day) > comfortHours, rushed: day.stops.some((stop) => stop.extra) };
+}
+
 // The text of a free day (BR-106), agreed with the lead on 24 November 2026. A rest day (BR-107)
 // has the same text, agreed on 25 November 2026.
 export const FREE_DAY_LABEL = "Day";
@@ -46,6 +78,8 @@ export type DayPlanRow = {
   overnight: string;
   pricePlace: string | null;
   sections: DayPlanSection[];
+  driveHours: number;
+  stops: DayPlanStop[];
 };
 
 export type PackageTrip = { place: string; mode: TripMode; days: number; startCity: string };
@@ -58,6 +92,9 @@ export type PackageDay = {
   pricePlace: string;
   sections: DayPlanSection[];
   free: boolean;
+  // T-70: the drive hours and stops of the day plan. A free day or a rest day has none.
+  driveHours: number;
+  stops: DayPlanStop[];
 };
 
 // A refused trip has no days. A trip that is too short also carries the fewest days it needs
@@ -202,6 +239,8 @@ export function packageDays(trip: PackageTrip, plans: DayPlanRow[], options: Pac
       pricePlace: plan.pricePlace ?? trip.place,
       sections: plan.sections.map((section) => ({ label: section.label, text: withOrigin(section.text, trip.startCity) })),
       free: false,
+      driveHours: plan.driveHours,
+      stops: plan.stops.map((stop) => ({ ...stop, name: withOrigin(stop.name, trip.startCity) })),
     });
   // A free day or a rest day stays at the day before's overnight place and priced-as place.
   const addFree = () => {
@@ -214,6 +253,8 @@ export function packageDays(trip: PackageTrip, plans: DayPlanRow[], options: Pac
       pricePlace: before?.pricePlace ?? trip.place,
       sections: [{ label: FREE_DAY_LABEL, text: FREE_DAY_TEXT }],
       free: true,
+      driveHours: 0,
+      stops: [],
     });
   };
 

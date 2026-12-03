@@ -9,6 +9,7 @@ import { SaveBar } from "@/components/office/content/SaveBar";
 import { UploadProgress } from "@/components/office/content/UploadProgress";
 import { postOfficeFormWithUploads, useUploadProgress } from "@/components/office/content/uploads";
 import { Alert } from "@/components/office/ui/Alert";
+import { Badge } from "@/components/office/ui/Badge";
 import { buttonClass } from "@/components/office/ui/Button";
 import { Card } from "@/components/office/ui/Card";
 import { Field, helpId } from "@/components/office/ui/Field";
@@ -16,7 +17,7 @@ import { Icon } from "@/components/office/ui/Icon";
 import { apiPath } from "@/lib/http/api-path";
 import type { ActionResult } from "@/lib/http/result";
 import type { SavedQuoteDesk } from "@/lib/http/site-content";
-import { QUOTE_PACKAGE_LIMITS } from "@/lib/package";
+import { hoursText, QUOTE_PACKAGE_LIMITS } from "@/lib/package";
 
 const SLOTS = [...Array(QUOTE_PACKAGE_LIMITS.pictures).keys()].map((index) => index + 1);
 
@@ -24,7 +25,7 @@ const SLOTS = [...Array(QUOTE_PACKAGE_LIMITS.pictures).keys()].map((index) => in
 // through POST /api/office/quotes/[id]/package, which checks the rates permission and every field
 // again. The preview and the downloads are built from the saved choices and today's data.
 export function PackageTab({ desk, savedBy }: { desk: SavedQuoteDesk; savedBy?: SavedBy }) {
-  const { quote, settings, packageError } = desk;
+  const { quote, settings, packageError, dayNotes, comfortHours } = desk;
   const documentPath = apiPath(`/api/office/quotes/${quote.id}/package`);
   const [result, setResult] = useState<ActionResult | null>(null);
   // The preview reloads after each save.
@@ -45,6 +46,30 @@ export function PackageTab({ desk, savedBy }: { desk: SavedQuoteDesk; savedBy?: 
         <Alert tone="warning" title="No package for this quote" role="status">
           {packageError} The quote itself is priced as before.
         </Alert>
+      ) : null}
+
+      {/* T-70 (BR-133): the hours of each day, with Long day and Rushed day. The office can still save and send them. */}
+      {!packageError && dayNotes.length > 0 ? (
+        <Card title="Day hours" description={`A day over ${hoursText(comfortHours)} shows Long day, and a day with an extra stop shows Rushed day. You can still save and send it.`}>
+          <ul className="stop-list" aria-label="Hours of each day">
+            {dayNotes.map((note) => (
+              <li key={note.day}>
+                <span>
+                  <b>
+                    Day {note.day}: {note.title}
+                  </b>
+                  <small className="cell-sub">{hoursText(note.hours)}</small>
+                </span>
+                {note.long || note.rushed ? (
+                  <span className="badge-row">
+                    {note.long ? <Badge tone="warning">Long day</Badge> : null}
+                    {note.rushed ? <Badge tone="warning">Rushed day</Badge> : null}
+                  </span>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </Card>
       ) : null}
 
       {/* After a save the page brings back the saved choices, and the form starts again from them,
