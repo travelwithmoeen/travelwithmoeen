@@ -92,6 +92,7 @@ type QuoteResult = {
 // The rates the Stay and services switches show beside each choice (BR-94).
 export type QuoteRates = {
   guidePerDay: number | null;
+  guideByPlace: Record<string, number>;
   meals: { grade: string; dinner: number; lunch: number }[];
   islamabadTicket: number | null;
   airExtras: Record<string, number>;
@@ -550,7 +551,7 @@ export function QuoteScreen({ options, vehicles, margin, seasonPlans, rates }: Q
               </Field>
               <div className="field full quote-services">
                 {air ? service("tickets", "Air tickets", adultFare === null ? "" : `${rupees(adultFare)} an adult`) : null}
-                {transport ? service("guide", "Tour guide", rates.guidePerDay === null ? "" : `${rupees(rates.guidePerDay)} a day`) : null}
+                {transport ? service("guide", "Tour guide", (rates.guideByPlace[fields.place] ?? rates.guidePerDay) === null ? "" : `${rupees(rates.guideByPlace[fields.place] ?? rates.guidePerDay ?? 0)} a day`) : null}
                 {hotel ? service("meals", "Dinner", mealRate ? `${rupees(mealRate.dinner)} a person a night` : "No rate for this grade") : null}
                 {hotel ? service("lunch", "Lunch", mealRate ? `${rupees(mealRate.lunch)} a person a day` : "No rate for this grade") : null}
               </div>

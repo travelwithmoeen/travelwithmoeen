@@ -1,6 +1,7 @@
 import { getQuoteAccess } from "@/lib/auth/quote-access";
 import { buildQuote, HOTEL_CHOICES, type HotelChoice } from "@/lib/quote";
 import { readQuoteRequest } from "@/lib/quote-request";
+import { entryTicketsForQuote } from "@/lib/entry-tickets";
 import { loadCatalog } from "@/lib/rates";
 
 export async function POST(request: Request) {
@@ -17,6 +18,8 @@ export async function POST(request: Request) {
   const input = read.input;
   const hotelChoice = input.hotelChoice ?? "with";
   const catalog = await loadCatalog();
+  // T-76 (BR-143): the entry tickets of the stops on the trip's days, for a guest and for staff alike.
+  input.entryTickets = await entryTicketsForQuote(input);
   const quote = buildQuote(input, catalog);
   if (!quote.ok) return Response.json(quote, { status: 400 });
   if (!signedIn) {

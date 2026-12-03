@@ -14,6 +14,13 @@
 - New: **Rates and quotes** has a **Quotes** tab. It lists every saved quote, from the office and from guests, newest first, with a filter. Type a code to open its quote, in lower case too. See **Finding a saved quote**.
 - New: on the website, **Book or Talk to us** in the package builder saves the guest's quote with a code. The booking in **Requests** then starts with "Quote TWM-ABC234".
 - Quotes with no travel date, and quotes whose season has no margin, are priced exactly as before.
+- New: **Fuel by kilometers**. **Pricing rules** has **Petrol, per liter** and **Diesel, per liter**. The new **Fuel** tab holds the fuel and the kilometers per liter of each vehicle, and the kilometers of each route. With a price, a route and a vehicle, each day's fuel is worked out from the kilometers. See **Fuel by kilometers**.
+- With no fuel price, nothing changes: every quote keeps the daily fuel of the vehicle rate.
+- New: the **Guide prices** tab. Each rate place can have its own guide price for a day, so Islamabad can cost less than Skardu. A place with no price of its own keeps the **Tour guide, per day** of the pricing rules. See **Guide prices**.
+- With no guide price set, every quote is priced exactly as before.
+- New: each stop in **Day plans** can have an **Entry ticket**, in rupees for each adult and each child. A quote adds the tickets of the stops on its days as an **Entry tickets** line, by road or by air. On an air quote, the old **Entry** amount is then left out, and the infant extra stays. The package document lists the stops with a ticket under **Services included**. See **Day plans** under **Setting up packages**.
+- With no ticket on any stop, every quote is priced exactly as before.
+- New: **Download prices (Excel)** at the top of **Rates and quotes**. It gives an Excel file of the live prices, one sheet for each price table. The Owner and the Manager can download it. See **Downloading the prices**.
 
 ### 3 December 2026
 
@@ -318,7 +325,8 @@ The text for each day, for each place.
 - **Priced as** decides which hotel rate is used for that night. Example: the Khaplu day is priced as Khaplu, so that night uses the Khaplu rate and the Khaplu hotel names.
 - Every trip has the way out and the way back. The middle days come in order, as many as fit. If the trip is longer than the middle days, the office adds free days.
 - **Drive hours**: the hours of driving that day, from 0 to 16, in half hours, such as 3 or 4.5. You type it when you add or edit a day. A day starts with 0.
-- **Stops**: click **Stops** on a day to open its list. A day can have up to 12 stops. Each stop has a name (up to 80 characters), the hours spent there (from 0 to 16, in half hours, such as 1.5), and an **Extra stop** tick. Click **Add stop** to add one. Use the arrows to move a stop up or down, **Edit** to change it, and **Delete** to remove it. Each of these saves at once.
+- **Stops**: click **Stops** on a day to open its list. A day can have up to 12 stops. Each stop has a name (up to 80 characters), the hours spent there (from 0 to 16, in half hours, such as 1.5), and an optional **Entry ticket**, and an **Extra stop** tick. Click **Add stop** to add one. Use the arrows to move a stop up or down, **Edit** to change it, and **Delete** to remove it. Each of these saves at once.
+- **Entry ticket**: the rupees for each adult and each child at that stop, in whole rupees, up to 10,000,000. Infants are free. Leave it blank for no ticket. A quote adds the tickets of the stops on the days it includes, so a trip too short to reach that day pays nothing for it, and **Hotel only** has none. Example: Deosai 1,500 and Khunjerab 800 on the trip make 2,300 for each adult and child. The **Entry tickets** line shows it as "Deosai 1,500 + Khunjerab 800 = 2,300 × 3 people". A package option that swaps a day out also takes that day’s tickets out of the prices in the package document. The saved quote keeps its total.
 - **Day total**: the drive hours plus the hours at every stop. For example, 3 hours of driving, about 2 hours at Shangrila and about 1.5 hours at Upper Kachura make 6.5 hours. The **Hours** column shows the total.
 - **Long day** shows when the total is over the comfort limit. **Rushed day** shows when a day has an extra stop. They are only a warning. The comfort limit is on the **Pricing rules** tab, and it starts at 8 hours.
 - **Hotel names**: one line for each place and hotel grade, up to 300 characters. It shows in the price table of the package.
@@ -330,6 +338,8 @@ The text for each day, for each place.
 ![The Stops list of a day](/help/14-stops-drawer.png)
 
 *The Stops list of a day: the day total, each stop with its hours, and Add stop.*
+
+> **اردو نوٹ:** Day plans میں ہر اسٹاپ پر Entry ticket لکھا جا سکتا ہے، یعنی ہر بالغ اور ہر بچے کے لیے روپے۔ شیر خوار بچے مفت ہیں۔ کوٹ میں اس کے دنوں میں آنے والے اسٹاپس کے ٹکٹ Entry tickets کی لائن میں جمع ہو کر لگتے ہیں، روڈ ہو یا ہوائی سفر۔ ہوائی کوٹ میں پرانی Entry رقم پھر نہیں لگتی، لیکن شیر خوار کا اضافی خرچ رہتا ہے۔ ٹکٹ خالی ہو تو کوٹ پہلے جیسی ہی رہتی ہے۔ Hotel only میں ٹکٹ نہیں لگتے۔
 
 ### Package options
 
@@ -376,7 +386,9 @@ The tabs under **Rates and quotes** hold the numbers for every quote. When you s
 | Start cities | For each city: **Road trips** and **Air trips** switches, the air extra, and the long-route extra (after how many days, and how much per vehicle per day) | Which cities a trip can start from, tickets from that city, and long road trips from Lahore |
 | Profit margin | The saved margin, as a whole percent | Every guest quote, and the first margin on an office quote |
 | Seasons | For each season: the name, the first and last day, and a margin or none | The margin of a quote that has a travel date. See Seasons. |
-| Pricing rules | Tour guide per day, arrival breakfast, child and infant air fares, people per room, the comfort limit in hours, and Dinner and Lunch rates for each grade | The guide, breakfast, meal and ticket lines, the number of rooms, and which days show **Long day** |
+| Fuel | For each vehicle: petrol or diesel, and kilometers per liter. For each route: the kilometers out and back, and for each middle day. See Fuel by kilometers. | The fuel of each day on the vehicle line |
+| Guide prices | For each rate place: its own guide price for a day, or blank to use the pricing rule | The guide line on quotes for that place |
+| Pricing rules | Tour guide per day, arrival breakfast, child and infant air fares, people per room, the comfort limit in hours, the petrol and diesel price per liter, and Dinner and Lunch rates for each grade | The guide, breakfast, meal and ticket lines, the number of rooms, which days show **Long day**, and the fuel of each day when the **Fuel** tab is set up |
 | Day plans, Package options, Fixed sections | The text of the package | The package document (see Setting up packages) |
 
 To add a new rate, click **Add rate** on the **Hotels** or **Vehicles** tab. To add a new place, click **Add rate** on the **Hotels** tab, type the new name in **Place**, and add its first hotel rate. Then add its vehicle rates on the **Vehicles** tab. To rename a place, click **Rename a place**. The new name is used on every hotel rate, vehicle rate and jeep line of that place, in one save. To add a city that trips start from, click **Add start city** on the **Start cities** tab.
@@ -405,6 +417,40 @@ Leave **Margin** blank for a season with no margin of its own. Then its quotes u
 The office refuses a season that shares a day with another season, a day that does not exist (29 February, 31 April), a name that is empty or longer than 40 characters, and a margin that is not a whole number from 0 to 100. The April dates are for Moeen to confirm, and you can change them here.
 
 > **اردو نوٹ:** Seasons ٹیب میں ہر سیزن کا نام، پہلا دن، آخری دن اور منافع ہوتا ہے۔ منافع خالی چھوڑیں تو اس سیزن کی کوٹس محفوظ شدہ منافع استعمال کرتی ہیں۔ دو سیزن کا کوئی دن ایک جیسا نہیں ہو سکتا۔ 29 فروری اور 31 اپریل جیسے دن نہیں چلتے۔ سیزن بدلنے کا اختیار صرف Owner اور Manager کو ہے۔
+
+### Fuel by kilometers
+
+Fuel can be priced from the kilometers of the trip, instead of the daily fuel of the vehicle rate. It needs three things:
+
+1. The petrol and diesel price per liter on the **Pricing rules** tab. Leave a price blank to keep the daily fuel. A price must be above 0.
+2. On the **Fuel** tab, under **Vehicle fuel**, the vehicle's fuel (**Petrol** or **Diesel**) and its **Kilometers per liter**, from 0.1 to 99.9. The office starts with Gli Car, petrol, 14, and Prado, diesel, 5. A vehicle is found by its name, so Prado and Parado are one.
+3. On the **Fuel** tab, under **Route kilometers**, the route: the place, the start city, **Road** or **Air**, the **Kilometers out and back**, and the **Kilometers, each middle day**. Each can be from 0 to 99,999. An air route always has the start city **Air**.
+
+Each day of the trip then has its own kilometers. Day 1 and the last day each have half of the kilometers out and back. A trip of one day has all of them. Every day in between has the middle-day kilometers. A day's fuel is its kilometers times the price per liter, divided by the kilometers per liter, and rounded up to the next rupee.
+
+Example: petrol 280, Gli Car 14 kilometers per liter, and Skardu Valley from Islamabad by road with 1,300 kilometers out and back and 60 for each middle day. A 5-day trip has fuel of 13,000, 1,200, 1,200, 1,200 and 13,000, which is 29,600. At petrol 285 it is 13,233, 1,222, 1,222, 1,222 and 13,233, which is 30,132.
+
+On the quote, the vehicle line shows the working, for example "650 km × 280 ÷ 14 km per liter". A day that is cleared has no fuel. A jeep day and an **Other** vehicle keep the fuel you typed. A day with no route, a vehicle with no row on the **Fuel** tab, or a fuel with no price keeps the daily fuel of the vehicle rate. A day with a higher vehicle uses that vehicle's own kilometers per liter.
+
+Click **Save** on a row to save it. Type a new row at the bottom and click **Add vehicle** or **Add route**. **Delete** removes a row, and the daily fuel is used again. Renaming a place or a start city keeps its routes. A new price applies to the next quote. A saved quote keeps its total. Only the Owner and the Manager can change fuel.
+
+> **اردو نوٹ:** Fuel ٹیب میں ہر گاڑی کا ایندھن (پیٹرول یا ڈیزل) اور کلومیٹر فی لیٹر ہوتا ہے، اور ہر روٹ کے کلومیٹر۔ Pricing rules میں پیٹرول اور ڈیزل کی قیمت فی لیٹر لکھیں۔ تینوں چیزیں ہوں تو ہر دن کا فیول کلومیٹر × قیمت ÷ کلومیٹر فی لیٹر سے نکلتا ہے اور اوپر والے روپے تک گول ہوتا ہے۔ قیمت خالی ہو تو پرانا روزانہ فیول ہی چلتا ہے۔ جیپ کا دن اور Other گاڑی وہی فیول رکھتی ہیں جو آپ نے لکھا۔ فیول بدلنے کا اختیار صرف Owner اور Manager کو ہے۔
+
+### Guide prices
+
+Each rate place can have its own guide price for a day. On the **Guide prices** tab, every place that has rates is listed. Type a price in whole rupees, up to 10,000,000, and click **Save**. The **Used on quotes** column shows which price a quote to that place will use.
+
+A quote with a guide adds the guide price for each day of the trip. A place with a price uses it, and the guide line shows, for example, "3,000 a day (Islamabad guide price) × 5 days". A place with no price uses the **Tour guide, per day** on the **Pricing rules** tab, as before. To go back to the pricing rule, clear the box and click **Save**. Renaming a place keeps its guide price. A new price applies to the next quote. A saved quote keeps its total. Only the Owner and the Manager can change guide prices.
+
+> **اردو نوٹ:** Guide prices ٹیب میں ہر اس جگہ کی گائیڈ کی اپنی قیمت فی دن لکھی جا سکتی ہے جس کے ریٹس موجود ہیں۔ قیمت خالی ہو تو Pricing rules کی Tour guide per day والی قیمت چلتی ہے۔ گائیڈ والی کوٹ میں ہر دن کی یہی قیمت لگتی ہے، اور جگہ کا نام بدلنے سے اس کی قیمت نہیں جاتی۔ قیمت بدلنے کا اختیار صرف Owner اور Manager کو ہے۔
+
+### Downloading the prices
+
+Click **Download prices (Excel)** at the top of **Rates and quotes** to get the live prices as an Excel file named like twm-live-prices-2026-12-04.xlsx. It has one sheet for each table: Hotel rates, Vehicle rates, Jeep lines, Air items, Start cities, Pricing rules, Meal rates, Profit margin, Season plans, Vehicle fuel, Routes, Guide prices and Air fares by place. Each sheet has a header row with the column names, then one row for each row in the office. Entry ticket prices stay on **Day plans** and are not in the file.
+
+The file is for reading and sharing. Changing it does not change a price, and it cannot be loaded back. Each download is recorded in the activity list. Only the Owner and the Manager can download it.
+
+> **اردو نوٹ:** Rates and quotes کے اوپر Download prices (Excel) پر کلک کریں تو موجودہ ریٹس کی ایکسل فائل ملتی ہے، ہر ٹیبل کی الگ شیٹ کے ساتھ۔ ٹکٹ کی قیمتیں اس میں نہیں ہیں، وہ Day plans میں رہتی ہیں۔ فائل صرف دیکھنے کے لیے ہے، اسے بدلنے سے ریٹ نہیں بدلتے۔ ہر ڈاؤن لوڈ ایکٹیویٹی میں لکھا جاتا ہے، اور یہ صرف Owner اور Manager کر سکتے ہیں۔
 
 ## Where a price comes from
 

@@ -194,6 +194,27 @@ const JEEPS: ParsedJeep[] = [
   { place: "Fairy Meadows Nanga Base Camp", mode: "both", label: "Jeep plus porter (Raikot)", people: 6, amount: 18200, live: true },
 ];
 
+// T-79 (BR-149): the sheets of a workbook, in order, each with its name, its number of rows (the header
+// row included), and its cells. The check reads the Excel download back with it.
+export function readWorkbookSheets(buffer: Buffer) {
+  const files = unzip(buffer);
+  const text = (name: string) => files.get(name)?.toString("utf8") ?? "";
+  const strings = sharedStrings(text("xl/sharedStrings.xml"));
+  const rels = new Map<string, string>();
+  for (const rel of text("xl/_rels/workbook.xml.rels").match(/<Relationship\b[^>]*>/g) ?? []) {
+    const id = rel.match(/\bId="([^"]+)"/)?.[1];
+    const target = rel.match(/\bTarget="([^"]+)"/)?.[1];
+    if (id && target) rels.set(id, target);
+  }
+  return (text("xl/workbook.xml").match(/<sheet\b[^>]*>/g) ?? []).map((tag) => {
+    const name = decodeXml(tag.match(/\bname="([^"]*)"/)?.[1] ?? "");
+    const target = rels.get(tag.match(/\br:id="([^"]+)"/)?.[1] ?? "") ?? "";
+    const xml = text(`xl/${target.replace(/^\//, "").replace(/^xl\//, "")}`);
+    const rowCount = (xml.match(/<row\b/g) ?? []).length;
+    return { name, rowCount, ...sheetCells(xml, strings) };
+  });
+}
+
 export async function readRateWorkbook(filePath: string): Promise<ParsedRates> {
   const files = unzip(await readFile(filePath));
   const strings = sharedStrings(files.get("xl/sharedStrings.xml")?.toString("utf8") ?? "");

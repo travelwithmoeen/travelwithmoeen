@@ -3,6 +3,7 @@ import { count, eq, gt, and } from "drizzle-orm";
 import { sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { guestQuoteSaves, quotes } from "@/lib/db/schema";
+import { entryTicketsForQuote } from "@/lib/entry-tickets";
 import { buildQuote, type QuoteInput } from "@/lib/quote";
 import { storeQuote } from "@/lib/quote-store";
 import { loadCatalog } from "@/lib/rates";
@@ -39,6 +40,8 @@ export function hashAddress(address: string) {
 
 export async function saveGuestQuote(input: QuoteInput, address: string): Promise<GuestSave> {
   const catalog = await loadCatalog();
+  // T-76 (BR-143): the entry tickets of the stops on the trip's days, the same as saveQuoteAs passes.
+  input.entryTickets = await entryTicketsForQuote(input);
   const quote = buildQuote(input, catalog);
   if (!quote.ok) return { ok: false, error: quote.error, limited: false };
   const addressHash = hashAddress(address);

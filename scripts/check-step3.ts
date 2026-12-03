@@ -5,10 +5,11 @@ import { spawn } from "child_process";
 import { del, head, list, put } from "@vercel/blob";
 import { upload } from "@vercel/blob/client";
 import { and, count, desc, eq, gt, inArray, like, max, sql as dsql } from "drizzle-orm";
+import type { PgTable } from "drizzle-orm/pg-core";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { db, sql } from "../lib/db";
-import { activity, airExtras as airExtrasTable, dayPlans, dayPlanStops, guestRequests, hotelRates, jeepLines, loginFailures, mealRates, packageOptions, packageSections, placeHotelNames, pricingRules, photos, places, posts, quoteDays, quoteExtras, quoteNights, guestQuoteSaves, quotePackages, quotes, reviews, rolePermissions, roles, seasonPlans, seasons, slides, startCities, tourDays, tourPlaces, tours, users, vehicleFuel, vehicleRates } from "../lib/db/schema";
+import { activity, airExtras as airExtrasTable, dayPlans, dayPlanStops, guestRequests, guideRates, hotelRates, jeepLines, loginFailures, mealRates, packageOptions, packageSections, placeAirFares, placeHotelNames, pricingRules, photos, places, posts, quoteDays, quoteExtras, quoteNights, guestQuoteSaves, quotePackages, quotes, reviews, rolePermissions, roles, routeKm, seasonPlans, seasons, slides, startCities, tourDays, tourPlaces, tours, users, vehicleFuel, vehicleRates } from "../lib/db/schema";
 import type { SessionUser } from "../lib/auth/session";
 import { inferTourPlaceLinks, linkInferredTourPlaces } from "../lib/office/tour-places";
 import { authenticate } from "../lib/auth/authenticate";
@@ -17,6 +18,7 @@ import { officeMediaPath } from "../lib/office/media";
 import { BACKUP_TABLES, readBackupFile, type BackupFile } from "../lib/office/backup";
 import { comfortWarnings, dayFlags, dayHours, FREE_DAY_LABEL, FREE_DAY_TEXT, freeDayTitle, hotelLine, hoursText, isHalfHour, isTripStyle, styleLabel, TRIP_STYLES, nightPricePlaces, nightsByOvernight, optionsFor, packageDays, packageExtras, packageMinimumDays, packagePrice, restDayCount, type DayPlanRow, type PackageOption } from "../lib/package";
 import { GUEST_SAVE_DAY_LIMIT, GUEST_SAVE_HOUR_LIMIT, GUEST_SAVE_LIMIT_MESSAGE, hashAddress } from "../lib/guest-quotes";
+import { readWorkbookSheets } from "../lib/excel-rates";
 import { loadHelpManual, readHelpManual } from "../lib/help";
 import { renderPackageHtml } from "../lib/package-document";
 import { buildQuote, quoteOptions, type QuoteInput } from "../lib/quote";
@@ -866,6 +868,10 @@ async function assertOfficeRequests(savedIds: number[]) {
     await assertDayPlans(editorCookie, managerCookie);
     await assertStopsAndHours(editorCookie, managerCookie);
     await assertSeasonPlans(editorCookie, managerCookie);
+    await assertFuelByKm(editorCookie, managerCookie);
+    await assertGuideByArea(editorCookie, managerCookie);
+    await assertEntryTickets(editorCookie, managerCookie);
+    await assertExcelExport(editorCookie, managerCookie, ownerCookie);
     await assertTripStyles(editorCookie, managerCookie, ownerCookie);
     await assertGuestSaves(editorCookie, managerCookie);
     await assertPackageOptions(editorCookie, managerCookie);
@@ -4146,7 +4152,7 @@ function assertStopRules() {
   });
   const built = packageDays(
     { place: "T70 Rules Place", mode: "road", days: 4, startCity: "Lahore" },
-    [plan(1, "out_road", 0, "Out", 5, []), plan(2, "middle", 0, "Middle", 3, [{ id: 1, name: "Shangrila from {ORIGIN}", hours: 2, extra: false }]), plan(3, "back_road", 0, "Back", 4, [])],
+    [plan(1, "out_road", 0, "Out", 5, []), plan(2, "middle", 0, "Middle", 3, [{ id: 1, name: "Shangrila from {ORIGIN}", hours: 2, extra: false, ticket: 0 }]), plan(3, "back_road", 0, "Back", 4, [])],
     [],
     [],
   );
@@ -4821,6 +4827,309 @@ async function assertSeasonPlans(editorCookie: string, managerCookie: string) {
   }
 }
 
+type FuelDay = { day: number; vehicle: string; rent: number; fuel: number; toll: number; cleared: boolean };
+type FuelQuote = { status: number; body: { ok?: boolean; error?: string; total?: number; subtotal?: number; days?: FuelDay[]; lines?: { label: string; amount: number; working: string }[] } };
+
+// T-74 (BR-141, BR-150, BR-90, BR-91): fuel by kilometers. The fuel prices, the Fuel tab, the rule in buildQuote,
+// the renames, and the saved quote. It proves "no fuel price, no change" before it adds any row of its own, and it
+// puts the fuel prices back to null and vehicle_fuel back to its starting rows in finally.
+async function assertFuelByKm(editorCookie: string, managerCookie: string) {
+  const [activityBefore] = await db.select({ id: max(activity.id) }).from(activity);
+  const fuelStart = await db.select().from(vehicleFuel).orderBy(vehicleFuel.vehicle);
+  const routesStart = await db.select().from(routeKm);
+  const [rulesStart] = await db.select().from(pricingRules).orderBy(pricingRules.id).limit(1);
+  if (!rulesStart) throw new Error("There are no pricing rules.");
+  const made: number[] = [];
+  const tempPlace = "T74 Place";
+  const tempRenamed = "T74 Renamed Place";
+  const tempOrphan = "T74 Route Only Place";
+  const tempCity = "T74 City";
+  const tempCityRenamed = "T74 Renamed City";
+  const activityRows = async () => (await db.select({ value: count() }).from(activity))[0].value;
+  const lastActivity = async () => (await db.select().from(activity).orderBy(desc(activity.id)).limit(1))[0];
+  const routesNow = async () => JSON.stringify(await db.select().from(routeKm).orderBy(routeKm.place, routeKm.startCity, routeKm.mode));
+  const fuelNow = async () => JSON.stringify(await db.select().from(vehicleFuel).orderBy(vehicleFuel.vehicle));
+  const post = (values: Record<string, string | number>, cookie = managerCookie) => officePost("/api/office/rates", formOf(values), cookie);
+  const ruleBase = { guidePerDay: rulesStart.guidePerDay, breakfastPerPerson: rulesStart.breakfastPerPerson, childFarePercent: rulesStart.childFarePercent, lapInfantFare: rulesStart.lapInfantFare, seatInfantFare: rulesStart.seatInfantFare, peoplePerRoom: rulesStart.peoplePerRoom, comfortHours: rulesStart.comfortHours, petrolPerLiter: "", dieselPerLiter: "" };
+  const setPrices = (petrol: string, diesel: string) =>
+    post({
+      kind: "pricing_rule",
+      guidePerDay: rulesStart.guidePerDay,
+      breakfastPerPerson: rulesStart.breakfastPerPerson,
+      childFarePercent: rulesStart.childFarePercent,
+      lapInfantFare: rulesStart.lapInfantFare,
+      seatInfantFare: rulesStart.seatInfantFare,
+      peoplePerRoom: rulesStart.peoplePerRoom,
+      comfortHours: rulesStart.comfortHours,
+      petrolPerLiter: petrol,
+      dieselPerLiter: diesel,
+    });
+  const fuelQuote = async (extra: Record<string, unknown> = {}, cookie = managerCookie): Promise<FuelQuote> => {
+    const response = await fetch(`${siteBase()}/api/quote`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({ ...SKARDU_QUOTE, ...extra }),
+    });
+    return { status: response.status, body: (await response.json()) as FuelQuote["body"] };
+  };
+  const dayFuel = (reply: FuelQuote) => (reply.body.days ?? []).map((row) => row.fuel).join(", ");
+  const vehicleLine = (reply: FuelQuote) => reply.body.lines?.find((row) => row.label === "Vehicle");
+  const expectDays = (reply: FuelQuote, want: number[], label: string) => {
+    const sum = want.reduce((total, value) => total + value, 0);
+    if (reply.status !== 200 || dayFuel(reply) !== want.join(", ")) throw new Error(`${label}: the day fuel was ${dayFuel(reply)} (${reply.status} ${reply.body.error ?? ""}), not ${want.join(", ")}.`);
+    // The vehicle line is the vehicle count times the days' rent and fuel, plus the toll: 1 Gli Car, 8,000 rent a day, 5,000 toll.
+    if (vehicleLine(reply)?.amount !== 8000 * want.length + sum + 5000) throw new Error(`${label}: the vehicle line was ${vehicleLine(reply)?.amount}, not ${8000 * want.length + sum + 5000}.`);
+  };
+  const SKARDU_ROAD = { place: "Skardu Valley", startCity: "Islamabad", mode: "road" };
+  try {
+    // 1. With no fuel price set and no route, the Skardu test quote is unchanged, and its working has no kilometers.
+    if (rulesStart.petrolPerLiter !== null || rulesStart.dieselPerLiter !== null || routesStart.length > 0) throw new Error("A fuel price or a route has a value before the office typed one.");
+    const baseline = await fuelQuote();
+    if (baseline.body.total !== 140400 || baseline.body.subtotal !== 117000 || dayFuel(baseline) !== "7000, 7000, 7000, 7000, 7000" || vehicleLine(baseline)?.amount !== 80000 || vehicleLine(baseline)?.working.includes(" km")) {
+      throw new Error(`The Skardu test quote with no fuel price was ${baseline.body.total}, days ${dayFuel(baseline)}.`);
+    }
+
+    // 2. Refused saves return 400 and change nothing. An Editor gets 403, and no session 401.
+    const routesBefore = await routesNow();
+    const fuelBefore = await fuelNow();
+    const rowsBefore = await activityRows();
+    const routeValues = { kind: "route_km_save", ...SKARDU_ROAD, outAndBack: 1300, perMiddleDay: 60 };
+    const vehicleValues = { kind: "vehicle_fuel_save", vehicle: "Gli Car", fuel: "petrol", kmPerLiter: 14 };
+    for (const values of <Record<string, string | number>[]>[routeValues, vehicleValues, { kind: "route_km_delete", ...SKARDU_ROAD }, { kind: "vehicle_fuel_delete", vehicle: "Gli Car" }, { kind: "pricing_rule", ...ruleBase, petrolPerLiter: 280 }]) {
+      const refused = await post(values, editorCookie);
+      if (refused.status !== 403 || refused.body.ok) throw new Error(`An Editor's ${values.kind} returned ${refused.status}.`);
+      const signedOut = await post(values, "");
+      if (signedOut.status !== 401) throw new Error(`A ${values.kind} with no session returned ${signedOut.status}.`);
+    }
+    const refusals: [Record<string, string | number>, string][] = [
+      [{ ...vehicleValues, kmPerLiter: 0 }, "0 km per liter"],
+      [{ ...vehicleValues, kmPerLiter: "0.0" }, "0.0 km per liter"],
+      [{ ...vehicleValues, kmPerLiter: 100 }, "100 km per liter"],
+      [{ ...vehicleValues, kmPerLiter: "99.95" }, "99.95 km per liter"],
+      [{ ...vehicleValues, kmPerLiter: "-5" }, "-5 km per liter"],
+      [{ ...vehicleValues, kmPerLiter: "fast" }, "text for km per liter"],
+      [{ ...vehicleValues, kmPerLiter: "" }, "no km per liter"],
+      [{ ...vehicleValues, fuel: "gas" }, "a fuel that is not petrol or diesel"],
+      [{ ...vehicleValues, vehicle: " " }, "no vehicle"],
+      [{ ...routeValues, outAndBack: 100000 }, "100,000 km out and back"],
+      [{ ...routeValues, perMiddleDay: 100000 }, "100,000 km a middle day"],
+      [{ ...routeValues, outAndBack: -1 }, "-1 km"],
+      [{ ...routeValues, outAndBack: "12.5" }, "12.5 km"],
+      [{ ...routeValues, outAndBack: "" }, "no km"],
+      [{ ...routeValues, place: "T74 Never Added" }, "a place with no rates"],
+      [{ ...routeValues, mode: "boat" }, "a mode that is not road or air"],
+      [{ ...routeValues, startCity: "Karachi" }, "a start city with no road trips"],
+      [{ ...routeValues, startCity: "Nowhere" }, "a start city that is not there"],
+      [{ kind: "route_km_delete", ...SKARDU_ROAD }, "a route that is not there"],
+      [{ kind: "vehicle_fuel_delete", vehicle: "T74 Never Added" }, "a vehicle that is not there"],
+      [{ kind: "pricing_rule", ...ruleBase, petrolPerLiter: 0 }, "a petrol price of 0"],
+      [{ kind: "pricing_rule", ...ruleBase, petrolPerLiter: "-3" }, "a petrol price of -3"],
+      [{ kind: "pricing_rule", ...ruleBase, dieselPerLiter: "2.5" }, "a diesel price of 2.5"],
+      [{ kind: "pricing_rule", ...ruleBase, dieselPerLiter: "20000000" }, "a diesel price over 10,000,000"],
+    ];
+    for (const [values, label] of refusals) {
+      const refused = await post(values);
+      if (refused.status !== 400 || refused.body.ok) throw new Error(`A Manager's save with ${label} returned ${refused.status}.`);
+    }
+    if ((await routesNow()) !== routesBefore || (await fuelNow()) !== fuelBefore || (await activityRows()) !== rowsBefore) throw new Error("A refused fuel save changed a route, a vehicle, or the activity feed.");
+    const [rulesAfterRefusals] = await db.select().from(pricingRules).orderBy(pricingRules.id).limit(1);
+    if (rulesAfterRefusals.petrolPerLiter !== null || rulesAfterRefusals.dieselPerLiter !== null) throw new Error("A refused pricing rules save stored a fuel price.");
+    // The two tabs: an Editor does not open the Fuel tab, and a Manager does.
+    if ((await officePage("/office/rates/fuel", editorCookie)).status === 200) throw new Error("An Editor opened the Fuel tab.");
+    const fuelTab = await officePage("/office/rates/fuel", managerCookie);
+    if (fuelTab.status !== 200 || !["Vehicle fuel", "Route kilometers", "gli car", "prado", "Add route"].every((word) => fuelTab.html.includes(word))) throw new Error(`The Fuel tab did not open for a Manager (${fuelTab.status}).`);
+    const rulesTab = (await officePage("/office/rates/rules", managerCookie)).html;
+    if (!rulesTab.includes("Petrol, per liter") || !rulesTab.includes("Diesel, per liter")) throw new Error("The Pricing rules tab has no fuel prices.");
+
+    // 3. A route with no fuel price changes nothing. One activity row for each save.
+    let counted = await activityRows();
+    const addRoute = await post(routeValues);
+    if (addRoute.status !== 200 || !addRoute.body.ok) throw new Error(`A Manager could not add the Skardu route: ${addRoute.body.error ?? addRoute.status}.`);
+    const routeActivity = await lastActivity();
+    if ((await activityRows()) !== counted + 1 || routeActivity?.kind !== "route_km" || routeActivity.area !== "rates" || !routeActivity.text.startsWith("Added route kilometers Skardu Valley from Islamabad, road")) {
+      throw new Error(`A route save wrote ${(await activityRows()) - counted} activity rows, the last "${routeActivity?.text}".`);
+    }
+    const [storedRoute] = await db.select().from(routeKm).where(eq(routeKm.place, "Skardu Valley"));
+    if (storedRoute.startCity !== "Islamabad" || storedRoute.mode !== "road" || storedRoute.outAndBack !== 1300 || storedRoute.perMiddleDay !== 60) throw new Error("The route was not stored as typed.");
+    const noPrice = await fuelQuote();
+    if (noPrice.body.total !== 140400 || dayFuel(noPrice) !== dayFuel(baseline)) throw new Error(`With a route and no fuel price, the Skardu quote was ${noPrice.body.total}.`);
+
+    // 4. Petrol 280, Gli Car 14 km per liter, 1,300 km out and back and 60 a middle day: 13,000, 1,200, 1,200, 1,200, 13,000.
+    counted = await activityRows();
+    const petrol280 = await setPrices("280", "");
+    const [rulesNow] = await db.select().from(pricingRules).orderBy(pricingRules.id).limit(1);
+    if (petrol280.status !== 200 || rulesNow.petrolPerLiter !== 280 || rulesNow.dieselPerLiter !== null || (await activityRows()) !== counted + 1 || (await lastActivity())?.kind !== "pricing_rule") {
+      throw new Error("Saving the petrol price did not store 280 and a blank diesel price with one activity row.");
+    }
+    // A pricing rules save that does not send the fuel prices keeps them.
+    const keeps = await post({ kind: "pricing_rule", guidePerDay: rulesStart.guidePerDay, breakfastPerPerson: rulesStart.breakfastPerPerson, childFarePercent: rulesStart.childFarePercent, lapInfantFare: rulesStart.lapInfantFare, seatInfantFare: rulesStart.seatInfantFare, peoplePerRoom: rulesStart.peoplePerRoom });
+    if (keeps.status !== 200 || (await db.select().from(pricingRules).orderBy(pricingRules.id).limit(1))[0].petrolPerLiter !== 280) throw new Error("A pricing rules save with no fuel field changed the petrol price.");
+    const at280 = await fuelQuote();
+    expectDays(at280, [13000, 1200, 1200, 1200, 13000], "Petrol 280");
+    if (at280.body.subtotal !== 117000 - 80000 + 74600) throw new Error(`At petrol 280 the subtotal was ${at280.body.subtotal}.`);
+    const working280 = vehicleLine(at280)?.working ?? "";
+    if (!working280.includes("650 km × 280 ÷ 14 km per liter") || !working280.includes("60 km × 280 ÷ 14 km per liter") || working280.includes("7,000 fuel") || !working280.startsWith("1 × ((8,000 rent + 13,000 fuel (650 km")) throw new Error(`The vehicle working was "${working280}".`);
+    // A guest's quote is priced the same way and shows one total.
+    const guest = await fetch(`${siteBase()}/api/quote`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(SKARDU_QUOTE) });
+    const guestBody = (await guest.json()) as { total?: number; lines?: unknown };
+    if (guest.status !== 200 || guestBody.total !== at280.body.total || guestBody.lines !== undefined) throw new Error("A guest quote did not use fuel by kilometers with one total.");
+
+    // 5. Petrol 285: each day is rounded up, 13,233, 1,222, 1,222, 1,222, 13,233, which is 30,132.
+    if ((await setPrices("285", "")).status !== 200) throw new Error("Petrol 285 was not saved.");
+    const at285 = await fuelQuote();
+    expectDays(at285, [13233, 1222, 1222, 1222, 13233], "Petrol 285");
+    if (at285.body.days?.reduce((sum, row) => sum + row.fuel, 0) !== 30132) throw new Error("The day fuel at petrol 285 is not 30,132.");
+
+    // 6. A cleared middle day has no fuel, and a jeep day keeps its typed fuel. A day with a vehicle that has no fuel row keeps its daily fuel.
+    const cleared = await fuelQuote({ dayEdits: [{ day: 3, cleared: true }] });
+    if (cleared.status !== 200 || dayFuel(cleared) !== "13233, 1222, 0, 1222, 13233" || cleared.body.days?.[2].rent !== 0) throw new Error(`A cleared middle day gave fuel ${dayFuel(cleared)}.`);
+    const jeep = await fuelQuote({ dayEdits: [{ day: 3, jeep: true, rent: 9000, fuel: 3000 }] });
+    if (jeep.status !== 200 || dayFuel(jeep) !== "13233, 1222, 3000, 1222, 13233" || jeep.body.days?.[2].vehicle !== "Jeep") throw new Error(`A jeep day gave fuel ${dayFuel(jeep)}.`);
+    const clearedFirst = await fuelQuote({ dayEdits: [{ day: 1, cleared: true }] });
+    if (dayFuel(clearedFirst) !== "0, 1222, 1222, 1222, 13233") throw new Error(`A cleared first day gave fuel ${dayFuel(clearedFirst)}.`);
+    const brv = await fuelQuote({ dayEdits: [{ day: 2, vehicle: "Honda BRV" }] });
+    if (brv.status !== 200 || dayFuel(brv) !== "13233, 10000, 1222, 1222, 13233") throw new Error(`A higher vehicle with no fuel row gave fuel ${dayFuel(brv)}.`);
+    // An Other vehicle keeps its typed fuel on every day.
+    const other = await fuelQuote({ vehicle: "Other", otherRent: 9000, otherFuel: 2500, otherToll: 1000, otherSeats: 4 });
+    if (other.status !== 200 || dayFuel(other) !== "2500, 2500, 2500, 2500, 2500") throw new Error(`An Other vehicle gave fuel ${dayFuel(other)}.`);
+
+    // 7. A higher vehicle uses its own km per liter once it has a fuel row, and diesel needs the diesel price. A vehicle is stored
+    // as vehicleKey makes it. One activity row for each save.
+    counted = await activityRows();
+    const addBrv = await post({ kind: "vehicle_fuel_save", vehicle: "Honda  BRV", fuel: "diesel", kmPerLiter: "10" });
+    if (addBrv.status !== 200 || !(await db.select().from(vehicleFuel).where(eq(vehicleFuel.vehicle, "honda brv"))).length || (await activityRows()) !== counted + 1 || (await lastActivity())?.kind !== "vehicle_fuel") {
+      throw new Error("A vehicle's fuel was not added as honda brv with one activity row.");
+    }
+    const dieselUnset = await fuelQuote({ dayEdits: [{ day: 2, vehicle: "Honda BRV" }] });
+    if (dayFuel(dieselUnset) !== "13233, 10000, 1222, 1222, 13233") throw new Error(`A diesel vehicle with no diesel price gave fuel ${dayFuel(dieselUnset)}.`);
+    if ((await setPrices("285", "250")).status !== 200) throw new Error("The diesel price was not saved.");
+    const dieselSet = await fuelQuote({ dayEdits: [{ day: 2, vehicle: "Honda BRV" }] });
+    // 60 km x 250 / 10 km per liter = 1,500. The working names that day's own numbers.
+    if (dayFuel(dieselSet) !== "13233, 1500, 1222, 1222, 13233" || !(vehicleLine(dieselSet)?.working ?? "").includes("60 km × 250 ÷ 10 km per liter")) throw new Error(`A diesel day gave fuel ${dayFuel(dieselSet)}, working "${vehicleLine(dieselSet)?.working}".`);
+    const changeBrv = await post({ kind: "vehicle_fuel_save", vehicle: "honda brv", fuel: "petrol", kmPerLiter: "7.5" });
+    if (changeBrv.status !== 200 || (await db.select().from(vehicleFuel).where(eq(vehicleFuel.vehicle, "honda brv")))[0].kmPerLiter !== 7.5 || (await db.select().from(vehicleFuel).where(like(vehicleFuel.vehicle, "%brv%"))).length !== 1) {
+      throw new Error("A vehicle's fuel was not changed in place.");
+    }
+    const petrolBrv = await fuelQuote({ dayEdits: [{ day: 2, vehicle: "Honda BRV" }] });
+    // 60 km x 285 / 7.5 = 2,280
+    if (dayFuel(petrolBrv) !== "13233, 2280, 1222, 1222, 13233") throw new Error(`A petrol day at 7.5 km per liter gave fuel ${dayFuel(petrolBrv)}.`);
+    counted = await activityRows();
+    const deleteBrv = await post({ kind: "vehicle_fuel_delete", vehicle: "Honda BRV" });
+    if (deleteBrv.status !== 200 || (await db.select().from(vehicleFuel).where(eq(vehicleFuel.vehicle, "honda brv"))).length !== 0 || (await activityRows()) !== counted + 1 || (await lastActivity())?.text !== "Deleted fuel for honda brv") throw new Error("A vehicle's fuel was not deleted with one activity row.");
+    if ((await setPrices("285", "")).status !== 200) throw new Error("The diesel price was not cleared.");
+
+    // 8. Day counts: a one-day trip has all the kilometers, a 2-day trip has half on each day, and half a kilometer shows.
+    const oneDay = await fuelQuote({ days: 1 });
+    if (oneDay.status !== 200 || dayFuel(oneDay) !== "26465") throw new Error(`A one-day trip gave fuel ${dayFuel(oneDay)}.`);
+    const twoDays = await fuelQuote({ days: 2 });
+    if (twoDays.status !== 200 || dayFuel(twoDays) !== "13233, 13233") throw new Error(`A 2-day trip gave fuel ${dayFuel(twoDays)}.`);
+    const odd = await post({ ...routeValues, outAndBack: 1301 });
+    if (odd.status !== 200 || (await lastActivity())?.text.startsWith("Saved route kilometers") !== true) throw new Error("A route was not changed in place with one activity row.");
+    if ((await db.select().from(routeKm).where(eq(routeKm.place, "Skardu Valley"))).length !== 1) throw new Error("Changing a route added a second row.");
+    // 650.5 km x 285 / 14 = 13,242.1, rounded up.
+    const half = await fuelQuote();
+    if (dayFuel(half) !== "13243, 1222, 1222, 1222, 13243" || !(vehicleLine(half)?.working ?? "").includes("650.5 km × 285 ÷ 14 km per liter")) throw new Error(`Half a kilometer gave fuel ${dayFuel(half)}.`);
+    if ((await post({ ...routeValues, outAndBack: 1300 })).status !== 200) throw new Error("The route was not put back to 1,300.");
+
+    // 9. A saved quote's days add up to its vehicle line, and a price change does not move its total.
+    const officeForm = new FormData();
+    for (const [key, value] of Object.entries({ kind: "quote", ...SKARDU_QUOTE, seasonPercent: "" })) {
+      if (typeof value === "boolean") {
+        if (value) officeForm.set(key, "on");
+      } else {
+        officeForm.set(key, String(value));
+      }
+    }
+    const [topBefore] = await db.select({ value: max(quotes.id) }).from(quotes);
+    const savedReply = await officePost("/api/office/rates", officeForm, managerCookie);
+    const [topAfter] = await db.select({ value: max(quotes.id) }).from(quotes);
+    if (savedReply.status !== 200 || !topAfter.value || topAfter.value === topBefore.value) throw new Error(`The fuel quote was not saved (${savedReply.status}).`);
+    made.push(topAfter.value);
+    const savedDays = await db.select().from(quoteDays).where(eq(quoteDays.quoteId, topAfter.value)).orderBy(quoteDays.day);
+    const [savedQuote] = await db.select().from(quotes).where(eq(quotes.id, topAfter.value));
+    if (savedDays.map((row) => row.fuel).join(", ") !== "13233, 1222, 1222, 1222, 13233") throw new Error(`The saved days have fuel ${savedDays.map((row) => row.fuel).join(", ")}.`);
+    const saveVehicleLine = at285.body.lines?.find((row) => row.label === "Vehicle")?.amount ?? 0;
+    const daysSum = savedDays.reduce((sum, row) => sum + row.rent + row.fuel, 0) + savedDays[0].toll;
+    if (daysSum !== saveVehicleLine || savedQuote.total !== at285.body.total) throw new Error(`The saved days add up to ${daysSum}, the vehicle line is ${saveVehicleLine}, and the saved total is ${savedQuote.total}.`);
+    if ((await setPrices("300", "")).status !== 200) throw new Error("Petrol 300 was not saved.");
+    const [stillSaved] = await db.select().from(quotes).where(eq(quotes.id, topAfter.value));
+    if (stillSaved.total !== at285.body.total || (await fuelQuote()).body.total === at285.body.total) throw new Error("A price change moved a saved quote, or did not reach the next quote.");
+    if ((await officePage(`/office/rates/quotes/${topAfter.value}`, managerCookie)).status !== 200) throw new Error("The saved fuel quote did not open.");
+    if ((await setPrices("280", "")).status !== 200) throw new Error("Petrol 280 was not saved again.");
+
+    // 10. An air route is found under start city Air: the form sends any start city, the row is stored under Air, and an air quote
+    // from Lahore uses it. A road route does not apply to an air quote.
+    const airBefore = await fuelQuote({ mode: "air", startCity: "Lahore" });
+    if (airBefore.status !== 200 || vehicleLine(airBefore)?.working.includes(" km")) throw new Error(`The air quote with no air route was ${airBefore.status}.`);
+    const addAir = await post({ kind: "route_km_save", place: "skardu valley", startCity: "Lahore", mode: "air", outAndBack: 800, perMiddleDay: 50 });
+    if (addAir.status !== 200) throw new Error(`The air route was refused: ${addAir.body.error ?? addAir.status}.`);
+    const [airRoute] = await db.select().from(routeKm).where(and(eq(routeKm.place, "Skardu Valley"), eq(routeKm.mode, "air")));
+    if (!airRoute || airRoute.startCity !== "Air") throw new Error("An air route was not stored under start city Air.");
+    // Gli Car by air: 6,000 rent, 1,000 toll. 400 km x 280 / 14 = 8,000 on day 1 and day 5, 50 km = 1,000 on each other day.
+    const air = await fuelQuote({ mode: "air", startCity: "Lahore" });
+    if (air.status !== 200 || dayFuel(air) !== "8000, 1000, 1000, 1000, 8000" || vehicleLine(air)?.amount !== 6000 * 5 + 19000 + 1000) throw new Error(`The air quote gave fuel ${dayFuel(air)}, vehicle ${vehicleLine(air)?.amount}.`);
+    if (dayFuel(await fuelQuote()) !== "13000, 1200, 1200, 1200, 13000") throw new Error("The air route changed the road quote.");
+    // The air route is also found from Islamabad: its start city is Air, whatever the trip starts from.
+    if (dayFuel(await fuelQuote({ mode: "air", startCity: "Islamabad" })) !== "8000, 1000, 1000, 1000, 8000") throw new Error("The air route was not found from Islamabad.");
+
+    // 11. Renaming the place or the start city keeps its route. A temporary place and start city carry it, so Skardu Valley's rows stay put.
+    await db.insert(hotelRates).values({ place: tempPlace, startCity: "Islamabad", grade: "Deluxe", twin: 7000, triple: 6000, hotelName: "", offered: true });
+    await db.insert(startCities).values({ name: tempCity, road: true, air: false, airExtra: 0, longRouteAfterDays: null, longRoutePerVehicleDay: 0, sortOrder: 9000 });
+    for (const city of ["Islamabad", tempCity]) {
+      const added = await post({ kind: "route_km_save", place: tempPlace, startCity: city, mode: "road", outAndBack: 400, perMiddleDay: 30 });
+      if (added.status !== 200) throw new Error(`The route of ${tempPlace} from ${city} was refused: ${added.body.error ?? added.status}.`);
+    }
+    const rename = await post({ kind: "place_rename", place: tempPlace, name: tempRenamed });
+    if (rename.status !== 200) throw new Error(`The place rename was refused: ${rename.body.error ?? rename.status}.`);
+    const routesOf = async (place: string) => (await db.select().from(routeKm).where(eq(routeKm.place, place))).map((row) => `${row.startCity} ${row.mode} ${row.outAndBack} ${row.perMiddleDay}`).sort().join("; ");
+    const wantRoutes = [`Islamabad road 400 30`, `${tempCity} road 400 30`].sort().join("; ");
+    if ((await routesOf(tempPlace)) !== "" || (await routesOf(tempRenamed)) !== wantRoutes) throw new Error(`The place rename left the routes as: ${await routesOf(tempRenamed)}.`);
+    if ((await routesOf("Skardu Valley")).split("; ").length !== 2) throw new Error("The place rename touched the Skardu Valley routes.");
+    const cityRow = (await db.select().from(startCities).where(eq(startCities.name, tempCity)))[0];
+    // The start city rename carries its routes in the same save.
+    const cityForm = (name: string) => post({ kind: "start_city", id: cityRow.id, name, road: "on", airExtra: 0, longRoutePerVehicleDay: 0 });
+    const cityRename = await cityForm(tempCityRenamed);
+    if (cityRename.status !== 200) throw new Error(`The start city rename was refused: ${cityRename.body.error ?? cityRename.status}.`);
+    if ((await db.select().from(routeKm).where(eq(routeKm.startCity, tempCity))).length !== 0 || (await routesOf(tempRenamed)) !== [`Islamabad road 400 30`, `${tempCityRenamed} road 400 30`].sort().join("; ")) {
+      throw new Error(`The start city rename left the routes as: ${await routesOf(tempRenamed)}.`);
+    }
+    // A route that is renamed onto cannot be taken by another rename.
+    if ((await post({ kind: "place_rename", place: tempRenamed, name: "Skardu Valley" })).status !== 400) throw new Error("A place was renamed onto Skardu Valley.");
+    // A rename refused because routes already use the new name changes nothing: the hotel rows keep the old name.
+    await db.insert(routeKm).values({ place: tempOrphan, startCity: "Islamabad", mode: "road", outAndBack: 100, perMiddleDay: 0 });
+    if ((await post({ kind: "place_rename", place: tempRenamed, name: tempOrphan })).status !== 400) throw new Error("A place was renamed onto a name its routes do not own.");
+    if ((await db.select().from(hotelRates).where(eq(hotelRates.place, tempOrphan))).length !== 0 || (await db.select().from(hotelRates).where(eq(hotelRates.place, tempRenamed))).length !== 1) throw new Error("A refused place rename still renamed the hotel rows.");
+    // A quote for the renamed place uses its route: Gli Car, if the place has a vehicle rate. Give it one, and price a 3-day trip.
+    await db.insert(vehicleRates).values({ place: tempRenamed, startCity: "Islamabad", mode: "road", vehicle: "Gli Car", rent: 10000, fuel: 3000, toll: 1000, seats: 4, live: true });
+    const renamedQuote = await fuelQuote({ place: tempRenamed, days: 3 });
+    // 400 km out and back: 200 km on day 1 and day 3, 30 km on day 2, at 280 / 14 = 20 a km.
+    if (renamedQuote.status !== 200 || dayFuel(renamedQuote) !== "4000, 600, 4000") throw new Error(`The renamed place's quote gave fuel ${dayFuel(renamedQuote)} (${renamedQuote.body.error ?? ""}).`);
+    // Deleting a route puts the daily fuel back. One activity row.
+    counted = await activityRows();
+    const deleteRoute = await post({ kind: "route_km_delete", place: tempRenamed, startCity: "Islamabad", mode: "road" });
+    if (deleteRoute.status !== 200 || (await activityRows()) !== counted + 1 || (await lastActivity())?.text !== `Deleted route kilometers ${tempRenamed} from Islamabad, road`) throw new Error("A route was not deleted with one activity row.");
+    if (dayFuel(await fuelQuote({ place: tempRenamed, days: 3 })) !== "3000, 3000, 3000") throw new Error("A place with no route did not keep its daily fuel.");
+  } finally {
+    if (made.length > 0) {
+      await db.delete(quoteDays).where(inArray(quoteDays.quoteId, made));
+      await db.delete(quotes).where(inArray(quotes.id, made));
+    }
+    for (const place of [tempPlace, tempRenamed, tempOrphan]) {
+      await db.delete(routeKm).where(eq(routeKm.place, place));
+      await db.delete(vehicleRates).where(eq(vehicleRates.place, place));
+      await db.delete(hotelRates).where(eq(hotelRates.place, place));
+    }
+    await db.delete(startCities).where(inArray(startCities.name, [tempCity, tempCityRenamed]));
+    // The routes, the vehicles' fuel, and the fuel prices go back as they were: no route, the two starting vehicles, and no price.
+    await db.delete(routeKm);
+    if (routesStart.length > 0) await db.insert(routeKm).values(routesStart);
+    await db.delete(vehicleFuel);
+    await db.insert(vehicleFuel).values(fuelStart);
+    await db.update(pricingRules).set({ petrolPerLiter: rulesStart.petrolPerLiter, dieselPerLiter: rulesStart.dieselPerLiter }).where(eq(pricingRules.id, rulesStart.id));
+    await db.delete(activity).where(gt(activity.id, activityBefore?.id ?? 0));
+  }
+}
+
 // T-71 (BR-135): the trip style rules, without the database.
 function assertStyleRules() {
   if (TRIP_STYLES.join(",") !== "Comfort,Luxury,Adventure,Exploration") throw new Error("The four trip styles are not Comfort, Luxury, Adventure, and Exploration.");
@@ -4831,6 +5140,430 @@ function assertStyleRules() {
   if (warnings.join(" | ") !== "Day 3 is about 10 hours, over the 8 hour comfort limit. | Day 5 is about 8.5 hours, over the 8 hour comfort limit.") throw new Error(`The Comfort warnings are ${JSON.stringify(warnings)}.`);
   for (const other of [null, "Luxury", "Adventure", "Exploration"] as const) if (comfortWarnings(other, days, 8).length !== 0) throw new Error(`${other} has a Comfort warning.`);
   if (comfortWarnings("Comfort", [{ day: 1, hours: 8, long: false }], 8).length !== 0) throw new Error("A day at the limit has a warning.");
+}
+
+type GuideQuote = { status: number; body: { ok?: boolean; error?: string; total?: number; subtotal?: number; lines?: { label: string; amount: number; working: string }[] } };
+
+// T-75 (BR-142, BR-150, BR-90): guide by area. The Guide prices tab, the rule in buildQuote, and the place rename.
+// It proves "no guide_rates rows, no change" before it adds any row of its own, and it puts guide_rates back to
+// its starting rows, and removes its temporary place and its activity rows, in finally.
+async function assertGuideByArea(editorCookie: string, managerCookie: string) {
+  const [activityBefore] = await db.select({ id: max(activity.id) }).from(activity);
+  const guidesStart = await db.select().from(guideRates);
+  const tempPlace = "T75 Place";
+  const tempRenamed = "T75 Renamed Place";
+  const activityRows = async () => (await db.select({ value: count() }).from(activity))[0].value;
+  const lastActivity = async () => (await db.select().from(activity).orderBy(desc(activity.id)).limit(1))[0];
+  const guidesNow = async () => JSON.stringify(await db.select().from(guideRates).orderBy(guideRates.place));
+  const post = (values: Record<string, string | number>, cookie = managerCookie) => officePost("/api/office/rates", formOf(values), cookie);
+  const quote = async (extra: Record<string, unknown> = {}, cookie = managerCookie): Promise<GuideQuote> => {
+    const response = await fetch(`${siteBase()}/api/quote`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({ ...SKARDU_QUOTE, guide: true, ...extra }),
+    });
+    return { status: response.status, body: (await response.json()) as GuideQuote["body"] };
+  };
+  const guideLine = (reply: GuideQuote) => reply.body.lines?.find((row) => row.label === "Guide");
+  // An Islamabad trip of 3 days by road from Islamabad, with a guide.
+  const ISLAMABAD = { place: "Islamabad", startCity: "Islamabad", mode: "road", days: 3 };
+  const expectGuide = (reply: GuideQuote, amount: number | null, working: string, label: string) => {
+    const line = guideLine(reply);
+    if (reply.status !== 200 || (amount === null ? line !== undefined : line?.amount !== amount || line.working !== working)) {
+      throw new Error(`${label}: the guide line was ${line ? `${line.amount} "${line.working}"` : "missing"} (${reply.status} ${reply.body.error ?? ""}), not ${amount === null ? "missing" : `${amount} "${working}"`}.`);
+    }
+  };
+  try {
+    // 1. With no guide_rates rows, every quote is priced as before: the guide uses the pricing rule per day.
+    if (guidesStart.length > 0) throw new Error("A guide price has a value before the office typed one.");
+    const [rules] = await db.select().from(pricingRules).orderBy(pricingRules.id).limit(1);
+    if (rules.guidePerDay !== 5000) throw new Error(`The guide per day in the pricing rules is ${rules.guidePerDay}, not 5,000.`);
+    const noGuideSkardu = await quote({ guide: false });
+    if (noGuideSkardu.body.total !== 140400 || noGuideSkardu.body.subtotal !== 117000) throw new Error(`The Skardu test quote was ${noGuideSkardu.body.total}.`);
+    const skardu0 = await quote();
+    expectGuide(skardu0, 25000, "5,000 × 5 days", "Skardu, no guide price");
+    if (skardu0.body.subtotal !== 117000 + 25000) throw new Error(`The Skardu quote with a guide had subtotal ${skardu0.body.subtotal}.`);
+    const isb0 = await quote(ISLAMABAD);
+    expectGuide(isb0, 15000, "5,000 × 3 days", "Islamabad, no guide price");
+    const isb0None = await quote({ ...ISLAMABAD, guide: false });
+    if (isb0None.status !== 200 || guideLine(isb0None) || isb0.body.subtotal !== (isb0None.body.subtotal ?? 0) + 15000) throw new Error("An Islamabad quote with a guide did not add 15,000 over the same quote with no guide.");
+
+    // 2. Refused saves return 400 and change nothing. An Editor gets 403, and no session 401.
+    const guidesBefore = await guidesNow();
+    const rowsBefore = await activityRows();
+    const saveValues = { kind: "guide_rate_save", place: "Islamabad", perDay: 3000 };
+    const editor = await post(saveValues, editorCookie);
+    if (editor.status !== 403 || editor.body.ok) throw new Error(`An Editor's guide price save returned ${editor.status}.`);
+    const signedOut = await post(saveValues, "");
+    if (signedOut.status !== 401) throw new Error(`A guide price save with no session returned ${signedOut.status}.`);
+    const refusals: [Record<string, string | number>, string][] = [
+      [{ ...saveValues, place: "T75 Never Added" }, "a place with no rates"],
+      [{ ...saveValues, place: "" }, "no place"],
+      [{ ...saveValues, perDay: -1 }, "-1 a day"],
+      [{ ...saveValues, perDay: "3000.5" }, "3000.5 a day"],
+      [{ ...saveValues, perDay: "free" }, "text for the price"],
+      [{ ...saveValues, perDay: 10000001 }, "a price over 10,000,000"],
+      [{ ...saveValues, place: "Never Added", perDay: "" }, "a clear of a place with no rates"],
+    ];
+    for (const [values, label] of refusals) {
+      const refused = await post(values);
+      if (refused.status !== 400 || refused.body.ok) throw new Error(`A Manager's guide price save with ${label} returned ${refused.status}.`);
+    }
+    if ((await guidesNow()) !== guidesBefore || (await activityRows()) !== rowsBefore) throw new Error("A refused guide price save changed guide_rates or the activity feed.");
+    if ((await officePage("/office/rates/guide", editorCookie)).status === 200) throw new Error("An Editor opened the Guide prices tab.");
+    const tab = await officePage("/office/rates/guide", managerCookie);
+    if (tab.status !== 200 || !["Guide prices", "Islamabad", "Skardu Valley", "Pricing rule"].every((word) => tab.html.includes(word))) throw new Error(`The Guide prices tab did not open for a Manager (${tab.status}).`);
+
+    // 3. Islamabad at 3,000 a day: an Islamabad quote adds 3,000 a day, and Skardu still uses the pricing rule. The place is
+    // found without regard to case and stored as the rate rows spell it. One activity row.
+    let counted = await activityRows();
+    const set = await post({ ...saveValues, place: "islamabad" });
+    if (set.status !== 200 || !set.body.ok) throw new Error(`A Manager could not set the Islamabad guide price: ${set.body.error ?? set.status}.`);
+    const setActivity = await lastActivity();
+    if ((await activityRows()) !== counted + 1 || setActivity?.kind !== "guide_rate" || setActivity.area !== "rates" || setActivity.recordId !== "Islamabad" || setActivity.text !== "Set the guide price of Islamabad, 3000 a day") {
+      throw new Error(`A guide price save wrote ${(await activityRows()) - counted} activity rows, the last "${setActivity?.text}".`);
+    }
+    const [stored] = await db.select().from(guideRates);
+    if (stored.place !== "Islamabad" || stored.perDay !== 3000) throw new Error("The guide price was not stored as typed.");
+    const isb3000 = await quote(ISLAMABAD);
+    expectGuide(isb3000, 9000, "3,000 a day (Islamabad guide price) × 3 days", "Islamabad at 3,000");
+    if (isb3000.body.subtotal !== (isb0.body.subtotal ?? 0) - 6000) throw new Error(`The Islamabad subtotal was ${isb3000.body.subtotal}, not ${(isb0.body.subtotal ?? 0) - 6000}.`);
+    expectGuide(await quote(), 25000, "5,000 × 5 days", "Skardu with Islamabad at 3,000");
+    if ((await quote({ guide: false })).body.total !== 140400) throw new Error("A guide price changed a quote with no guide.");
+    // A guest's quote is priced the same way and shows one total.
+    const guest = await fetch(`${siteBase()}/api/quote`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...SKARDU_QUOTE, ...ISLAMABAD, guide: true }) });
+    const guestBody = (await guest.json()) as { total?: number; lines?: unknown };
+    if (guest.status !== 200 || guestBody.total !== isb3000.body.total || guestBody.lines !== undefined) throw new Error("A guest quote did not use the guide price with one total.");
+    const tabAfter = (await officePage("/office/rates/guide", managerCookie)).html;
+    if (!tabAfter.includes("own price")) throw new Error("The Guide prices tab does not show the place's own price.");
+
+    // 4. A save with a new price changes it, with one activity row. A price of 0 is a guide that costs nothing: no Guide line.
+    counted = await activityRows();
+    if ((await post({ ...saveValues, perDay: 4000 })).status !== 200) throw new Error("The Islamabad guide price was not changed to 4,000.");
+    if ((await activityRows()) !== counted + 1 || (await lastActivity())?.text !== "Saved the guide price of Islamabad, 4000 a day") throw new Error("A guide price change did not write one activity row.");
+    expectGuide(await quote(ISLAMABAD), 12000, "4,000 a day (Islamabad guide price) × 3 days", "Islamabad at 4,000");
+    if ((await post({ ...saveValues, perDay: 0 })).status !== 200) throw new Error("The Islamabad guide price was not set to 0.");
+    expectGuide(await quote(ISLAMABAD), null, "", "Islamabad at 0");
+    if ((await post({ ...saveValues, perDay: 3000 })).status !== 200) throw new Error("The Islamabad guide price was not set to 3,000 again.");
+
+    // 5. Clearing the price returns Islamabad to the pricing rule. The row is deleted, with one activity row. Clearing again
+    // changes nothing and writes no row.
+    counted = await activityRows();
+    const clear = await post({ ...saveValues, perDay: "" });
+    if (clear.status !== 200 || !clear.body.ok || (await db.select().from(guideRates)).length !== 0) throw new Error("Clearing the Islamabad guide price did not delete its row.");
+    if ((await activityRows()) !== counted + 1 || (await lastActivity())?.text !== "Cleared the guide price of Islamabad, it uses the pricing rule") throw new Error("A clear did not write one activity row.");
+    const isbCleared = await quote(ISLAMABAD);
+    expectGuide(isbCleared, 15000, "5,000 × 3 days", "Islamabad cleared");
+    if (isbCleared.body.total !== isb0.body.total) throw new Error("A cleared guide price did not return the Islamabad total.");
+    counted = await activityRows();
+    if ((await post({ ...saveValues, perDay: "  " })).status !== 200 || (await activityRows()) !== counted) throw new Error("Clearing a price that is not set wrote an activity row.");
+
+    // 6. Renaming the place keeps its guide price. A temporary place carries it, so Islamabad's rows stay put.
+    await db.insert(hotelRates).values({ place: tempPlace, startCity: "Islamabad", grade: "Deluxe", twin: 7000, triple: 6000, hotelName: "", offered: true });
+    await db.insert(vehicleRates).values({ place: tempPlace, startCity: "Islamabad", mode: "road", vehicle: "Gli Car", rent: 10000, fuel: 3000, toll: 1000, seats: 4, live: true });
+    if ((await post({ kind: "guide_rate_save", place: tempPlace, perDay: 2500 })).status !== 200) throw new Error("The temporary place's guide price was not saved.");
+    expectGuide(await quote({ place: tempPlace, days: 3 }), 7500, `2,500 a day (${tempPlace} guide price) × 3 days`, "The temporary place");
+    const rename = await post({ kind: "place_rename", place: tempPlace, name: tempRenamed });
+    if (rename.status !== 200) throw new Error(`The place rename was refused: ${rename.body.error ?? rename.status}.`);
+    const guidesOf = async (place: string) => (await db.select().from(guideRates).where(eq(guideRates.place, place))).map((row) => row.perDay).join(",");
+    if ((await guidesOf(tempPlace)) !== "" || (await guidesOf(tempRenamed)) !== "2500") throw new Error(`The place rename left the guide price as "${await guidesOf(tempRenamed)}".`);
+    expectGuide(await quote({ place: tempRenamed, days: 3 }), 7500, `2,500 a day (${tempRenamed} guide price) × 3 days`, "The renamed place");
+    if (!(await officePage("/office/rates/guide", managerCookie)).html.includes(tempRenamed)) throw new Error("The Guide prices tab does not list the renamed place.");
+    // The renamed place can be cleared under its new name, and Islamabad kept the pricing rule through all of it.
+    if ((await post({ kind: "guide_rate_save", place: tempRenamed, perDay: "" })).status !== 200 || (await db.select().from(guideRates)).length !== 0) throw new Error("The renamed place's guide price was not cleared.");
+    expectGuide(await quote({ place: tempRenamed, days: 3 }), 15000, "5,000 × 3 days", "The renamed place, cleared");
+  } finally {
+    for (const place of [tempPlace, tempRenamed]) {
+      await db.delete(vehicleRates).where(eq(vehicleRates.place, place));
+      await db.delete(hotelRates).where(eq(hotelRates.place, place));
+    }
+    // guide_rates goes back as it was: no row.
+    await db.delete(guideRates);
+    if (guidesStart.length > 0) await db.insert(guideRates).values(guidesStart);
+    await db.delete(activity).where(gt(activity.id, activityBefore?.id ?? 0));
+  }
+}
+
+// T-76 (BR-143, BR-115, BR-150, BR-39, BR-70): entry tickets by stop. The Ticket field on a stop, the Entry tickets line in
+// buildQuote for air and road, the package document with its options, and "Services included". It proves "no tickets,
+// no change" before it adds a ticket, and in finally it removes its day plans and stops, option, quotes, and activity rows.
+async function assertEntryTickets(editorCookie: string, managerCookie: string) {
+  const place = "Skardu Valley";
+  const stamp = Date.now();
+  const [activityBefore] = await db.select({ id: max(activity.id) }).from(activity);
+  const planIdsBefore = (await db.select({ id: dayPlans.id }).from(dayPlans)).map((row) => row.id);
+  const optionIdsBefore = (await db.select({ id: packageOptions.id }).from(packageOptions)).map((row) => row.id);
+  const quoteIdsBefore = (await db.select({ id: quotes.id }).from(quotes)).map((row) => row.id);
+  const lastActivity = async () => (await db.select().from(activity).orderBy(desc(activity.id)).limit(1))[0];
+  const stored = async () => JSON.stringify([await db.select().from(dayPlans).orderBy(dayPlans.id), await db.select().from(dayPlanStops).orderBy(dayPlanStops.id)]);
+  // A good save writes one activity row. A refused save changes no day or stop and writes none.
+  const saves = async (form: FormData, cookie: string, status: number, what: string, error?: string) => {
+    const rowsBefore = await activityCount();
+    const snapshot = await stored();
+    const result = await officePost("/api/office/day-plans", form, cookie);
+    if (result.status !== status) throw new Error(`${what} returned ${result.status}, not ${status}: ${result.body.error ?? ""}`);
+    if (error && result.body.error !== error) throw new Error(`${what} said "${result.body.error ?? ""}", not "${error}".`);
+    const written = (await activityCount()) - rowsBefore;
+    if (written !== (status === 200 ? 1 : 0)) throw new Error(`${what} wrote ${written} activity rows.`);
+    if (status !== 200 && (await stored()) !== snapshot) throw new Error(`${what} changed a stored day or stop.`);
+  };
+  const dayAdd = (part: string, title: string) => dayForm({ action: "add", place, part, title, overnight: "Skardu", driveHours: 2 }, [["Morning", `${title}.`]]);
+  type TicketQuote = { status: number; body: { ok?: boolean; error?: string; total?: number; subtotal?: number; lines?: { label: string; amount: number; working: string }[] } };
+  const quote = async (values: Record<string, unknown>, cookie = managerCookie): Promise<TicketQuote> => {
+    const response = await fetch(`${siteBase()}/api/quote`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...(cookie ? { cookie } : {}) },
+      body: JSON.stringify({ ...SKARDU_QUOTE, adults: 2, children: 1, lapInfants: 1, seasonPercent: "20", ...values }),
+    });
+    const body = (await response.json()) as TicketQuote["body"];
+    if (response.status !== 200) throw new Error(`A quote returned ${response.status}: ${body.error ?? ""}`);
+    return { status: response.status, body };
+  };
+  const line = (reply: TicketQuote, label: string) => reply.body.lines?.find((row) => row.label === label);
+  const AIR = { mode: "air", days: 4 };
+  const ROAD = { mode: "road", days: 4 };
+  const made: number[] = [];
+
+  try {
+    // 1. The test days: way out and back by air and by road, and two middle days, the second with the Deosai stop.
+    await saves(dayAdd("out_air", `T76 Out air ${stamp}`), managerCookie, 200, "The way out by air");
+    await saves(dayAdd("back_air", `T76 Back air ${stamp}`), managerCookie, 200, "The way back by air");
+    await saves(dayAdd("out_road", `T76 Out road ${stamp}`), managerCookie, 200, "The way out by road");
+    await saves(dayAdd("back_road", `T76 Back road ${stamp}`), managerCookie, 200, "The way back by road");
+    const plainTitle = `T76 Plain middle ${stamp}`;
+    const deosaiTitle = `T76 Deosai middle ${stamp}`;
+    const swapTitle = `T76 Swapped middle ${stamp}`;
+    await saves(dayAdd("middle", plainTitle), managerCookie, 200, "The plain middle day");
+    await saves(dayAdd("middle", deosaiTitle), managerCookie, 200, "The Deosai middle day");
+    await saves(dayAdd("middle", swapTitle), managerCookie, 200, "The swap middle day");
+    const planOf = async (title: string) => {
+      const [row] = await db.select().from(dayPlans).where(eq(dayPlans.title, title));
+      if (!row) throw new Error(`The test day ${title} was not stored.`);
+      return row;
+    };
+    const deosaiDay = await planOf(deosaiTitle);
+    const swapDay = await planOf(swapTitle);
+    const [swapOption] = await db.insert(packageOptions).values({ name: `T76 Swap ${stamp}`, places: [place], swapFrom: deosaiTitle, swapTo: swapDay.id, sortOrder: 960 }).returning({ id: packageOptions.id });
+
+    // 2. With no ticket on any stop, an air quote adds the BR-39 entry (4,000 each for 3 people), and a road quote adds none.
+    // A stop with a blank ticket stores 0. Every total is kept, to prove it comes back when the ticket is cleared.
+    await saves(formOf({ action: "stop_add", dayId: deosaiDay.id, name: "Deosai", hours: 1, ticket: "" }), managerCookie, 200, "A Deosai stop with a blank ticket");
+    const deosai = (await db.select().from(dayPlanStops).where(eq(dayPlanStops.dayPlanId, deosaiDay.id)))[0];
+    if (!deosai || deosai.ticket !== 0) throw new Error("A blank ticket was not stored as 0.");
+    const cases = { air: AIR, road: ROAD, air2: { mode: "air", days: 2 }, air3: { mode: "air", days: 3 }, road3: { mode: "road", days: 3 }, only: { hotelChoice: "only", nights: 3 }, skardu: { adults: 2, children: 0, lapInfants: 0 } };
+    const baseline: Record<string, TicketQuote> = {};
+    for (const [name, values] of Object.entries(cases)) baseline[name] = await quote(values);
+    const air0 = baseline.air;
+    if (line(air0, "Entry")?.amount !== 12000 || line(air0, "Entry tickets") || line(air0, "Infant extra")?.amount !== 800) throw new Error("With no tickets, the air quote did not add the BR-39 entry of 12,000 and the 800 infant extra.");
+    if (line(baseline.road, "Entry") || line(baseline.road, "Entry tickets")) throw new Error("With no tickets, the road quote added an entry line.");
+    if (baseline.skardu.body.total !== 140400) throw new Error(`The Skardu test quote was ${baseline.skardu.body.total}, not 140,400.`);
+
+    // 3. A ticket is read within BR-70: -1, text, and over 10,000,000 are refused, and an Editor gets 403. Nothing changes.
+    const stopSave = (ticket: string | number) => formOf({ action: "stop_update", id: deosai.id, name: "Deosai", hours: 1, ticket });
+    await saves(stopSave(-1), managerCookie, 400, "A ticket of -1", "Enter an amount that is not negative.");
+    await saves(stopSave("free"), managerCookie, 400, "A ticket of text", "Enter a number.");
+    await saves(stopSave("1500.5"), managerCookie, 400, "A ticket of 1500.5", "Enter a number.");
+    await saves(stopSave(10000001), managerCookie, 400, "A ticket over 10,000,000", "Enter an amount of 10,000,000 rupees or less.");
+    await saves(formOf({ action: "stop_add", dayId: deosaiDay.id, name: "Bad ticket", hours: 1, ticket: "-5" }), managerCookie, 400, "A new stop with a ticket of -5", "Enter an amount that is not negative.");
+    await saves(stopSave(1500), editorCookie, 403, "An Editor's ticket save");
+
+    // 4. A 1,500 ticket on the Deosai stop. One activity row. The Day plans route and page carry it.
+    await saves(stopSave(1500), managerCookie, 200, "Setting the Deosai ticket to 1,500");
+    const changed = await lastActivity();
+    if (changed?.kind !== "day_plan" || changed.recordId !== String(deosaiDay.id) || !changed.text.startsWith("Changed stop Deosai")) throw new Error(`The ticket save activity row is ${JSON.stringify(changed)}.`);
+    const desk = (await fetch(`${siteBase()}/api/office/day-plans?place=${encodeURIComponent(place)}`, { headers: { cookie: managerCookie } }).then((response) => response.json())) as { desk?: { days: { id: number; stops: { name: string; ticket: number }[] }[] } };
+    if (desk.desk?.days.find((day) => day.id === deosaiDay.id)?.stops[0]?.ticket !== 1500) throw new Error("The Day plans route does not carry the stop's ticket.");
+
+    // 5. The air quote for 2 adults, 1 child, 1 lap infant, whose 4 days include the Deosai day: Entry tickets of 4,500, no
+    // BR-39 entry, and the 800 infant extra stays. The subtotal moves by -12,000 + 4,500.
+    const air = await quote(AIR);
+    const airTickets = line(air, "Entry tickets");
+    if (airTickets?.amount !== 4500 || airTickets.working !== "Deosai 1,500 × 3 people") throw new Error(`The air Entry tickets line is ${JSON.stringify(airTickets)}.`);
+    if (line(air, "Entry") || line(air, "Infant extra")?.amount !== 800) throw new Error("The air quote with a ticket still has the BR-39 entry, or lost the infant extra.");
+    if (air.body.subtotal !== (air0.body.subtotal ?? 0) - 12000 + 4500) throw new Error(`The air subtotal is ${air.body.subtotal}, not ${(air0.body.subtotal ?? 0) - 12000 + 4500}.`);
+    // The same trip by road adds the 4,500 too.
+    const road = await quote(ROAD);
+    if (line(road, "Entry tickets")?.amount !== 4500 || road.body.subtotal !== (baseline.road.body.subtotal ?? 0) + 4500) throw new Error("The road quote did not add the Deosai tickets of 4,500.");
+    // A quote too short to include the day adds no ticket: 2 days has no middle day, 3 days has only the plain one.
+    for (const name of ["air2", "air3", "road3"] as const) {
+      const short = await quote(cases[name]);
+      if (line(short, "Entry tickets") || short.body.total !== baseline[name].body.total) throw new Error(`The short quote ${name} added a ticket or changed its total.`);
+    }
+    // Hotel only adds none.
+    const only = await quote(cases.only);
+    if (line(only, "Entry tickets") || only.body.total !== baseline.only.body.total) throw new Error("A Hotel only quote added an entry ticket.");
+    // A guest sees the same total, and an infant is free: the same quote with no infant has the same ticket line.
+    const guest = await quote(AIR, "");
+    if (guest.body.total !== air.body.total) throw new Error("A guest air quote does not have the Entry tickets in its total.");
+    if (line(await quote({ ...AIR, lapInfants: 0 }), "Entry tickets")?.amount !== 4500) throw new Error("An infant changed the entry tickets.");
+    // Two stops add up: Deosai 1,500 + Khunjerab 800 = 2,300 for each of 3 people.
+    await saves(formOf({ action: "stop_add", dayId: deosaiDay.id, name: "Khunjerab", hours: 1, ticket: 800 }), managerCookie, 200, "A second ticketed stop");
+    const two = line(await quote(AIR), "Entry tickets");
+    if (two?.amount !== 6900 || two.working !== "Deosai 1,500 + Khunjerab 800 = 2,300 × 3 people") throw new Error(`The two stop Entry tickets line is ${JSON.stringify(two)}.`);
+    await db.delete(dayPlanStops).where(eq(dayPlanStops.name, "Khunjerab"));
+    // The bigger days of the 5 day Skardu test quote include the day, and a saved quote keeps the total it was priced at.
+    if ((await quote(cases.skardu)).body.total === 140400) throw new Error("The 5 day Skardu quote ignored the ticket.");
+    const saved = await officePost("/api/office/rates", formOf({ kind: "quote", place, startCity: "Islamabad", mode: "air", days: "4", adults: "2", children: "1", lapInfants: "1", seatInfants: "0", grade: "Deluxe", vehicle: "Gli Car", seasonPercent: "20" }), managerCookie);
+    if (saved.status !== 200 || !saved.body.href) throw new Error(`The air quote save was refused: ${saved.body.error ?? saved.status}.`);
+    const quoteId = Number(saved.body.href.split("/").at(-1));
+    made.push(quoteId);
+    const savedTotal = async () => (await db.select().from(quotes).where(eq(quotes.id, quoteId)))[0].total;
+    if ((await savedTotal()) !== air.body.total) throw new Error(`The saved quote total ${await savedTotal()} is not the quote's ${air.body.total}.`);
+    const totalAtSave = await savedTotal();
+
+    // 6. The package document, with the package's options. Without an option it includes the day, shows the stop in
+    // Services included, and prices with the ticket. With the option that swaps the day out it shows the prices without the
+    // ticket, and the saved quote's total does not change.
+    const documentOf = async () => (await (await fetch(`${siteBase()}/api/office/quotes/${quoteId}/package`, { headers: { cookie: managerCookie } })).text()).replace(/<!-- -->/g, "");
+    const deluxeTotal = (html: string) => {
+      const match = />Deluxe<\/td>[\s\S]*?font-size:16px;">([\d,]+)<\/div>/.exec(html);
+      if (!match) throw new Error("The package document has no Deluxe price.");
+      return Number(match[1].replace(/,/g, ""));
+    };
+    const savePackage = async (optionIds: number[]) => {
+      const form = formOf({ title: `T76 package ${stamp}`, flightNote: "on" });
+      for (const id of optionIds) form.append("optionId", String(id));
+      const result = await officePost(`/api/office/quotes/${quoteId}/package`, form, managerCookie);
+      if (result.status !== 200) throw new Error(`The package save returned ${result.status}: ${result.body.error ?? ""}`);
+    };
+    await savePackage([]);
+    let html = await documentOf();
+    if (!html.includes("Entry tickets — Deosai")) throw new Error("Services included does not have the Deosai entry tickets line.");
+    if (deluxeTotal(html) !== packagePrice(air.body.total ?? 0, 3).total) throw new Error(`The document's Deluxe price is ${deluxeTotal(html)}, not that of the quote with the ticket.`);
+    await savePackage([swapOption.id]);
+    html = await documentOf();
+    if (html.includes("Entry tickets — Deosai") || html.includes(deosaiTitle)) throw new Error("The package with the swap still shows the swapped out day's ticket or title.");
+    if (!html.includes("Entry tickets")) throw new Error("An air package with no ticket lost the BR-39 entry tickets line.");
+    if (deluxeTotal(html) !== packagePrice(air0.body.total ?? 0, 3).total) throw new Error(`The document with the swap prices ${deluxeTotal(html)}, not that of the quote with no ticket.`);
+    // A large ticket makes the difference show through the rounding.
+    await saves(stopSave(20000), managerCookie, 200, "Raising the Deosai ticket to 20,000");
+    const swapped = deluxeTotal(await documentOf());
+    if (swapped !== packagePrice(air0.body.total ?? 0, 3).total) throw new Error("The swapped document's price changed with a ticket on the day it swaps out.");
+    await savePackage([]);
+    if (deluxeTotal(await documentOf()) <= packagePrice(air.body.total ?? 0, 3).total) throw new Error("The package with no option did not rise with the larger ticket.");
+    if ((await savedTotal()) !== totalAtSave) throw new Error("The saved quote's total changed when its package or a ticket changed.");
+
+    // 7. A ticket of 0 returns every quote to its starting total.
+    await saves(stopSave(""), managerCookie, 200, "Clearing the Deosai ticket");
+    for (const [name, values] of Object.entries(cases)) {
+      const again = await quote(values);
+      if (again.body.total !== baseline[name].body.total || JSON.stringify(again.body.lines) !== JSON.stringify(baseline[name].body.lines)) throw new Error(`The ${name} quote did not return to its starting lines after the ticket was cleared.`);
+    }
+  } finally {
+    if (made.length > 0) await db.delete(quotes).where(inArray(quotes.id, made));
+    const newQuotes = (await db.select({ id: quotes.id }).from(quotes)).map((row) => row.id).filter((id) => !quoteIdsBefore.includes(id) && !made.includes(id));
+    if (newQuotes.length > 0) await db.delete(quotes).where(inArray(quotes.id, newQuotes));
+    const addedOptions = (await db.select({ id: packageOptions.id }).from(packageOptions)).map((row) => row.id).filter((id) => !optionIdsBefore.includes(id));
+    if (addedOptions.length > 0) await db.delete(packageOptions).where(inArray(packageOptions.id, addedOptions));
+    // The stops go with their days.
+    const addedPlans = (await db.select({ id: dayPlans.id }).from(dayPlans)).map((row) => row.id).filter((id) => !planIdsBefore.includes(id));
+    if (addedPlans.length > 0) await db.delete(dayPlans).where(inArray(dayPlans.id, addedPlans));
+    await db.delete(activity).where(gt(activity.id, activityBefore?.id ?? 0));
+  }
+}
+
+
+// T-79 (BR-149, BR-150, design section 20): the Excel download of the live prices. It proves the file's sheets
+// against the tables, the headers, the roles, the one activity row, and the section 12 cases for this route.
+async function assertExcelExport(editorCookie: string, managerCookie: string, ownerCookie: string) {
+  const [activityBefore] = await db.select({ id: max(activity.id) }).from(activity);
+  const download = async (cookie: string) => {
+    const response = await fetch(`${siteBase()}/api/office/rates/export`, { headers: cookie ? { cookie } : {} });
+    return { status: response.status, response, bytes: Buffer.from(await response.arrayBuffer()) };
+  };
+  const exportRows = async () => db.select().from(activity).where(and(eq(activity.kind, "rates_export"), gt(activity.id, activityBefore?.id ?? 0))).orderBy(activity.id);
+  try {
+    // 1. Section 12: no session returns 401, a forged cookie returns 401, the Editor returns 403, and none writes a row or sends a file.
+    for (const [who, cookie, status] of [["No session", "", 401], ["A forged cookie", "twm_office=forged.value", 401], ["The Editor", editorCookie, 403]] as const) {
+      const refused = await download(cookie);
+      const type = refused.response.headers.get("content-type") ?? "";
+      if (refused.status !== status) throw new Error(`${who} downloading the prices returned ${refused.status}, not ${status}.`);
+      if (type.includes("spreadsheet") || refused.response.headers.get("content-disposition")) throw new Error(`${who} was sent a file with the ${status}.`);
+      const text = refused.bytes.toString("utf8");
+      for (const secret of [process.env.SESSION_SECRET, process.env.OWNER_PASSWORD, EDITOR_PASSWORD, MANAGER_PASSWORD]) {
+        if (secret && secret.length >= 6 && text.includes(secret)) throw new Error(`The ${status} reply for ${who} holds a password or a secret.`);
+      }
+    }
+    if ((await exportRows()).length !== 0) throw new Error("A refused download wrote an activity row.");
+
+    // 2. The Manager downloads: 200, an Excel type, an attachment named with today's date in Pakistan time, no store.
+    const first = await download(managerCookie);
+    if (first.status !== 200) throw new Error(`The Manager's download returned ${first.status}.`);
+    const headers = first.response.headers;
+    if (headers.get("content-type") !== "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet") throw new Error(`The download type was ${headers.get("content-type")}.`);
+    const fileName = `twm-live-prices-${pakistanToday()}.xlsx`;
+    const stampedName = `twm-live-prices-${pakistanToday(new Date(Date.now() - 1000))}.xlsx`;
+    const disposition = headers.get("content-disposition") ?? "";
+    if (disposition !== `attachment; filename="${fileName}"` && disposition !== `attachment; filename="${stampedName}"`) throw new Error(`The download was named ${disposition}.`);
+    if (headers.get("cache-control") !== "no-store") throw new Error("The download was not sent with Cache-Control: no-store.");
+    if (first.bytes.length < 1000 || first.bytes.readUInt32LE(0) !== 0x04034b50) throw new Error("The download is not a zip file.");
+
+    // 3. Read it back with the zip reader of lib/excel-rates.ts: every BR-149 sheet, each with its table's row count.
+    const sheets = readWorkbookSheets(first.bytes);
+    const counts = async (table: PgTable) => (await db.select({ total: count() }).from(table))[0]?.total ?? 0;
+    const expected: [string, PgTable][] = [
+      ["Hotel rates", hotelRates],
+      ["Vehicle rates", vehicleRates],
+      ["Jeep lines", jeepLines],
+      ["Air items", airExtrasTable],
+      ["Start cities", startCities],
+      ["Pricing rules", pricingRules],
+      ["Meal rates", mealRates],
+      ["Profit margin", seasons],
+      ["Season plans", seasonPlans],
+      ["Vehicle fuel", vehicleFuel],
+      ["Routes", routeKm],
+      ["Guide prices", guideRates],
+      ["Air fares by place", placeAirFares],
+    ];
+    if (sheets.map((sheet) => sheet.name).join("|") !== expected.map(([name]) => name).join("|")) throw new Error(`The sheets are ${sheets.map((sheet) => sheet.name).join(", ")}.`);
+    for (const [name, table] of expected) {
+      const sheet = sheets.find((row) => row.name === name);
+      if (!sheet || name.length > 31 || /[[\]:*?/\\]/.test(name)) throw new Error(`The sheet ${name} is missing or has a name Excel refuses.`);
+      const total = await counts(table);
+      if (sheet.rowCount - 1 !== total) throw new Error(`The sheet ${name} has ${sheet.rowCount - 1} rows, and its table has ${total}.`);
+      const header = [...sheet.cells.entries()].filter(([key]) => key.startsWith("1:")).length;
+      if (header < 1) throw new Error(`The sheet ${name} has no header row.`);
+    }
+    // Ticket prices are not in the file.
+    if (sheets.some((sheet) => /ticket|entry/i.test(sheet.name) && sheet.name !== "Air items")) throw new Error("The file has a ticket sheet.");
+    const [airRow] = await db.select().from(airExtrasTable).limit(1);
+    const airSheet = sheets.find((sheet) => sheet.name === "Air items");
+    if (!airRow || airSheet?.cells.get("2:1") !== String(airRow.islamabadTicket)) throw new Error("The Air items sheet does not show the Islamabad ticket.");
+    const [hotelRow] = await db.select().from(hotelRates).orderBy(hotelRates.id).limit(1);
+    const hotelSheet = sheets.find((sheet) => sheet.name === "Hotel rates");
+    if (hotelRow && (hotelSheet?.cells.get("2:1") !== hotelRow.place || hotelSheet.cells.get("2:4") !== String(hotelRow.twin))) throw new Error("The Hotel rates sheet does not start with the first hotel rate.");
+
+    // 4. No bank detail, quote, guest request, or login is in the file: nothing of a fixed section's text.
+    const everything = sheets.flatMap((sheet) => [...sheet.cells.values()]).join("\n");
+    const leaves = (value: unknown): string[] => (typeof value === "string" ? [value] : Array.isArray(value) ? value.flatMap(leaves) : value && typeof value === "object" ? Object.values(value).flatMap(leaves) : []);
+    for (const section of await db.select().from(packageSections)) {
+      for (const text of leaves(section.body)) {
+        if (text.trim().length >= 12 && everything.includes(text.trim())) throw new Error(`The file holds text of the fixed section ${section.id}.`);
+      }
+    }
+    const rawText = first.bytes.toString("latin1");
+    for (const secret of [process.env.SESSION_SECRET, process.env.OWNER_PASSWORD, MANAGER_PASSWORD, process.env.BACKUP_SECRET]) {
+      if (secret && secret.length >= 6 && (everything.includes(secret) || rawText.includes(secret))) throw new Error("The file holds a password or a secret.");
+    }
+
+    // 5. One activity row for the download, in area rates, and one more for a second download, and the Owner may download too.
+    const [row] = await exportRows();
+    if ((await exportRows()).length !== 1 || row?.area !== "rates" || row.userEmail !== MANAGER_EMAIL) throw new Error("The Manager's download did not write one rates activity row.");
+    const second = await download(ownerCookie);
+    if (second.status !== 200) throw new Error(`The Owner's download returned ${second.status}.`);
+    if ((await exportRows()).length !== 2) throw new Error("A second download did not write exactly one more activity row.");
+    if (readWorkbookSheets(second.bytes).length !== expected.length) throw new Error("The Owner's file has a different number of sheets.");
+    const secretsInRows = (await exportRows()).some((entry) => [process.env.SESSION_SECRET, MANAGER_PASSWORD].some((secret) => secret && entry.text.includes(secret)));
+    if (secretsInRows) throw new Error("An export activity row holds a secret.");
+
+    // 6. The route is in requirements section 13 and the file's name in design section 20.
+    const requirements = readFileSync(path.join(process.cwd(), "docs/specs/requirements.md"), "utf8");
+    if (!requirements.includes("GET /api/office/rates/export")) throw new Error("Requirements section 13 does not list the export route.");
+    console.log(`Excel export: ${sheets.length} sheets with their tables' row counts, Editor 403, no session 401, one activity row for each download.`);
+  } finally {
+    await db.delete(activity).where(and(eq(activity.kind, "rates_export"), gt(activity.id, activityBefore?.id ?? 0)));
+  }
 }
 
 type StyleReply = { ok?: boolean; error?: string; href?: string };
@@ -5052,6 +5785,7 @@ async function assertGuestSaves(editorCookie: string, managerCookie: string) {
   const stamp = Date.now();
   const baseQuoteIds = (await db.select({ id: quotes.id }).from(quotes)).map((row) => row.id);
   const baseRequestIds = (await db.select({ id: guestRequests.id }).from(guestRequests)).map((row) => row.id);
+  const basePlanIds = (await db.select({ id: dayPlans.id }).from(dayPlans)).map((row) => row.id);
   const octet = (n: number) => `198.51.100.${(stamp + n) % 200 + 20}`;
   const addresses: string[] = [];
   const addressFor = (n: number) => {
@@ -5118,6 +5852,18 @@ async function assertGuestSaves(editorCookie: string, managerCookie: string) {
     const asManager = await guestSave({ ...SKARDU_QUOTE, seasonPercent: 99 }, addressFor(2), managerCookie);
     const managerGuest = asManager.body.code ? await quoteByCode(asManager.body.code) : undefined;
     if (asManager.status !== 200 || !managerGuest || managerGuest.source !== "guest" || managerGuest.seasonPercent !== catalog.seasonPercent) throw new Error("A signed-in post to the guest save was not a plain guest save.");
+    // T-76 (BR-143): the guest save passes the entry tickets of the trip's stops, so its total is the one POST /api/quote gives.
+    const [outDay] = await db.insert(dayPlans).values({ place: "Skardu Valley", part: "out_road", position: 90, title: `T77 Out ${stamp}`, overnight: "Chilas", sections: [] }).returning({ id: dayPlans.id });
+    const [midDay] = await db.insert(dayPlans).values({ place: "Skardu Valley", part: "middle", position: 90, title: `T77 Mid ${stamp}`, overnight: "Skardu", sections: [] }).returning({ id: dayPlans.id });
+    await db.insert(dayPlans).values({ place: "Skardu Valley", part: "back_road", position: 90, title: `T77 Back ${stamp}`, overnight: "End of services", sections: [] });
+    await db.insert(dayPlanStops).values({ dayPlanId: midDay.id, position: 0, name: "T77 Fort", hours: 1, ticket: 1500 });
+    if (!outDay) throw new Error("The test day plans were not made.");
+    const withTickets = await skarduQuote("");
+    const ticketSave = await guestSave(SKARDU_QUOTE, addressFor(10));
+    if (!withTickets.total || withTickets.total <= priced.total) throw new Error(`A stop with a 1,500 ticket did not raise the guest price: ${priced.total} then ${withTickets.total}.`);
+    if (ticketSave.status !== 200 || ticketSave.body.total !== withTickets.total) throw new Error(`The guest save priced ${ticketSave.body.total}, not the ${withTickets.total} that POST /api/quote gives with the stop's ticket.`);
+    await db.delete(dayPlans).where(inArray(dayPlans.id, (await db.select({ id: dayPlans.id }).from(dayPlans)).map((row) => row.id).filter((id) => !basePlanIds.includes(id))));
+
     // No hotel, and Hotel only, save too.
     const only = await guestSave({ hotelChoice: "only", nights: 3, place: "Skardu Valley", grade: "Deluxe", adults: 2 }, addressFor(3));
     const onlyRow = only.body.code ? await quoteByCode(only.body.code) : undefined;
@@ -5233,6 +5979,8 @@ async function assertGuestSaves(editorCookie: string, managerCookie: string) {
     if (made.length > 0) await db.delete(quotes).where(inArray(quotes.id, made));
     const requests = (await db.select({ id: guestRequests.id }).from(guestRequests)).map((row) => row.id).filter((id) => !baseRequestIds.includes(id));
     if (requests.length > 0) await db.delete(guestRequests).where(inArray(guestRequests.id, requests));
+    const plans = (await db.select({ id: dayPlans.id }).from(dayPlans)).map((row) => row.id).filter((id) => !basePlanIds.includes(id));
+    if (plans.length > 0) await db.delete(dayPlans).where(inArray(dayPlans.id, plans));
   }
 }
 
