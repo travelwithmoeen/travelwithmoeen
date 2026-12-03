@@ -1,3 +1,4 @@
+import type { TripStyle } from "@/lib/package";
 
 export type TourCategory =
   | "Deluxe" | "Deluxe_higher" | "deluxe_higher" | "Deluxe Higher" | "deluxe_lower"
@@ -52,6 +53,8 @@ export interface Tour {
   couplePrice?: number;
   offers?: { category: string; price: number; vehicle: string; hotelName: string }[];
   places?: { slug: string; title: string }[];
+  // T-71 (BR-135): one trip style, or none.
+  style?: TripStyle | null;
 }
 
 

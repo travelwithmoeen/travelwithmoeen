@@ -58,6 +58,14 @@ function withSeasonsAndCodes(backup: BackupFile): BackupFile {
     tables.season_plans = STARTING_SEASONS.map((season, index) => ({ id: index + 1, ...season }));
     console.log("This backup was made before T-73. It gets the four starting seasons, with no margin.");
   }
+  // The two starting vehicle_fuel rows of drizzle/0012_phase3.sql, so a restore does not lose them.
+  if (!tables.vehicle_fuel) {
+    tables.vehicle_fuel = [
+      { vehicle: "gli car", fuel: "petrol", kmPerLiter: 14 },
+      { vehicle: "prado", fuel: "diesel", kmPerLiter: 5 },
+    ];
+    console.log("It also gets the two starting fuel rows, Gli Car and Prado.");
+  }
   const rows = tables.quotes ?? [];
   const taken = new Set(rows.flatMap((row) => (typeof row.code === "string" ? [row.code] : [])));
   let coded = 0;

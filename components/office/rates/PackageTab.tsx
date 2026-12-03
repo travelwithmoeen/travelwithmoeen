@@ -17,7 +17,7 @@ import { Icon } from "@/components/office/ui/Icon";
 import { apiPath } from "@/lib/http/api-path";
 import type { ActionResult } from "@/lib/http/result";
 import type { SavedQuoteDesk } from "@/lib/http/site-content";
-import { hoursText, QUOTE_PACKAGE_LIMITS } from "@/lib/package";
+import { comfortWarnings, hoursText, isTripStyle, QUOTE_PACKAGE_LIMITS, TRIP_STYLES, type TripStyle } from "@/lib/package";
 
 const SLOTS = [...Array(QUOTE_PACKAGE_LIMITS.pictures).keys()].map((index) => index + 1);
 
@@ -118,8 +118,11 @@ type PackageFormProps = {
 
 function PackageForm({ desk, savedBy, result, onSaved }: PackageFormProps) {
   const router = useRouter();
-  const { quote, settings, options, gallery, canUpload } = desk;
+  const { quote, settings, options, gallery, canUpload, dayNotes, comfortHours } = desk;
   const uploads = useUploadProgress();
+  // T-71 (BR-135): the style, and with Comfort the days over the comfort limit, named as the choice changes.
+  const [style, setStyle] = useState<TripStyle | "">(settings.style ?? "");
+  const warnings = comfortWarnings(style === "" ? null : style, dayNotes, comfortHours);
   const [pending, start] = useTransition();
   // Each address once: two gallery photos can share a file. A picture this package has that is not
   // in the gallery is one uploaded for it.
@@ -163,6 +166,24 @@ function PackageForm({ desk, savedBy, result, onSaved }: PackageFormProps) {
                   aria-describedby={helpId("package-title")}
                 />
               </Field>
+              <Field id="package-style" label="Trip style" optional help="Shown on the package as Style: Comfort. It does not change a price.">
+                <select className="select" id="package-style" name="style" value={style} onChange={(event) => setStyle(isTripStyle(event.target.value) ? event.target.value : "")} aria-describedby={helpId("package-style")}>
+                  <option value="">None</option>
+                  {TRIP_STYLES.map((name) => (
+                    <option key={name} value={name}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              {warnings.length > 0 ? (
+                <Alert tone="warning" title="Some days are long for a Comfort package" role="status">
+                  {warnings.map((line) => (
+                    <p key={line}>{line}</p>
+                  ))}
+                  <p>You can still save and send the package.</p>
+                </Alert>
+              ) : null}
               <label className="check">
                 <input name="allGrades" type="checkbox" defaultChecked={settings.allGrades} />
                 <span>

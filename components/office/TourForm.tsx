@@ -15,10 +15,11 @@ import { postOfficeFormWithUploads, useUploadProgress } from "@/components/offic
 import { Badge } from "@/components/office/ui/Badge";
 import { Button } from "@/components/office/ui/Button";
 import { Card } from "@/components/office/ui/Card";
-import { Field } from "@/components/office/ui/Field";
+import { Field, helpId } from "@/components/office/ui/Field";
 import { Icon } from "@/components/office/ui/Icon";
 import type { ActionResult } from "@/lib/http/result";
 import type { Tour } from "@/data/tours";
+import { TRIP_STYLES } from "@/lib/package";
 import type { SavedBy } from "@/components/office/activity";
 
 type DayDraft = { title: string; description: string; highlights: string };
@@ -232,6 +233,17 @@ export function TourForm({
         </Card>
 
         <Card id="tour-visibility" title="Visibility">
+          {/* T-71 (BR-135): one trip style, or none. The public card and tour page show it as "Style: Comfort". */}
+          <Field id="tour-style" label="Trip style" optional help="Shown on the tour card and the tour page as Style: Comfort. It does not change a price.">
+            <select className="select" id="tour-style" name="style" defaultValue={tour.style ?? ""} aria-describedby={helpId("tour-style")}>
+              <option value="">None</option>
+              {TRIP_STYLES.map((style) => (
+                <option key={style} value={style}>
+                  {style}
+                </option>
+              ))}
+            </select>
+          </Field>
           <label className="check">
             <input name="featured" type="checkbox" checked={featured} onChange={(event) => setFeatured(event.target.checked)} />
             <span>
