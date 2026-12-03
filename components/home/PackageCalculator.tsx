@@ -49,7 +49,7 @@ import {
 import type { Tour } from "@/data/tours";
 import { apiPath } from "@/lib/http/api-path";
 import { HOTEL_CHOICE_LABELS, HOTEL_CHOICES, type HotelChoice } from "@/lib/quote";
-import { pakistanToday } from "@/lib/seasons";
+import { lastTravelDate, pakistanToday } from "@/lib/seasons";
 import { TourCard } from "@/components/TourCard";
 import { cn } from "@/lib/utils";
 
@@ -850,6 +850,7 @@ Please confirm availability and provide more details.`;
                       id="pc-travel-date"
                       type="date"
                       min={pakistanToday()}
+                      max={lastTravelDate(pakistanToday())}
                       value={travelDate}
                       onChange={(e) => setTravelDate(e.target.value)}
                       className="h-11 max-w-xs"

@@ -4799,6 +4799,8 @@ async function assertSeasonPlans(editorCookie: string, managerCookie: string) {
       const restoredSeasons = await copy.select().from(seasonPlans).orderBy(seasonPlans.id);
       const wantSeasons = STARTING_SEASONS.map((season) => `${season.name} ${season.fromMonth}/${season.fromDay} ${season.toMonth}/${season.toDay} none`).join(", ");
       if (restoredSeasons.map((row) => `${row.name} ${row.fromMonth}/${row.fromDay} ${row.toMonth}/${row.toDay} ${row.margin ?? "none"}`).join(", ") !== wantSeasons) throw new Error("A backup from before T-73 did not restore the four starting seasons with no margin.");
+      const restoredFuel = (await copy.select().from(vehicleFuel)).map((row) => `${row.vehicle} ${row.fuel} ${row.kmPerLiter}`).sort().join(", ");
+      if (restoredFuel !== "gli car petrol 14, prado diesel 5") throw new Error(`A backup from before T-73 restored the fuel rows as ${restoredFuel}.`);
     });
   } finally {
     if (made.length > 0) await db.delete(quotes).where(inArray(quotes.id, made));
