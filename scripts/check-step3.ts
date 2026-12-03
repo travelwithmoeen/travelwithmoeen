@@ -4835,6 +4835,7 @@ async function assertFuelByKm(editorCookie: string, managerCookie: string) {
   const made: number[] = [];
   const tempPlace = "T74 Place";
   const tempRenamed = "T74 Renamed Place";
+  const tempOrphan = "T74 Route Only Place";
   const tempCity = "T74 City";
   const tempCityRenamed = "T74 Renamed City";
   const activityRows = async () => (await db.select({ value: count() }).from(activity))[0].value;
@@ -5087,6 +5088,10 @@ async function assertFuelByKm(editorCookie: string, managerCookie: string) {
     }
     // A route that is renamed onto cannot be taken by another rename.
     if ((await post({ kind: "place_rename", place: tempRenamed, name: "Skardu Valley" })).status !== 400) throw new Error("A place was renamed onto Skardu Valley.");
+    // A rename refused because routes already use the new name changes nothing: the hotel rows keep the old name.
+    await db.insert(routeKm).values({ place: tempOrphan, startCity: "Islamabad", mode: "road", outAndBack: 100, perMiddleDay: 0 });
+    if ((await post({ kind: "place_rename", place: tempRenamed, name: tempOrphan })).status !== 400) throw new Error("A place was renamed onto a name its routes do not own.");
+    if ((await db.select().from(hotelRates).where(eq(hotelRates.place, tempOrphan))).length !== 0 || (await db.select().from(hotelRates).where(eq(hotelRates.place, tempRenamed))).length !== 1) throw new Error("A refused place rename still renamed the hotel rows.");
     // A quote for the renamed place uses its route: Gli Car, if the place has a vehicle rate. Give it one, and price a 3-day trip.
     await db.insert(vehicleRates).values({ place: tempRenamed, startCity: "Islamabad", mode: "road", vehicle: "Gli Car", rent: 10000, fuel: 3000, toll: 1000, seats: 4, live: true });
     const renamedQuote = await fuelQuote({ place: tempRenamed, days: 3 });
@@ -5102,7 +5107,7 @@ async function assertFuelByKm(editorCookie: string, managerCookie: string) {
       await db.delete(quoteDays).where(inArray(quoteDays.quoteId, made));
       await db.delete(quotes).where(inArray(quotes.id, made));
     }
-    for (const place of [tempPlace, tempRenamed]) {
+    for (const place of [tempPlace, tempRenamed, tempOrphan]) {
       await db.delete(routeKm).where(eq(routeKm.place, place));
       await db.delete(vehicleRates).where(eq(vehicleRates.place, place));
       await db.delete(hotelRates).where(eq(hotelRates.place, place));

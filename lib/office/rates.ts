@@ -334,15 +334,16 @@ export async function renamePlaceAs(actor: SessionUser, formData: FormData): Pro
     const known = await ratePlaces(tx);
     if (!known.includes(from)) return { ok: false, error: "That place was not found." };
     if (known.some((place) => place !== from && sameName(place, to.name))) return { ok: false, error: "Another place already has that name." };
+    // T-74 (BR-90, BR-141): the route kilometers follow the rename, unless the new name already has some. Checked
+    // before any update, because a return inside the transaction commits what ran before it.
+    const [routeClash] = await tx.select({ place: routeKm.place }).from(routeKm).where(eq(routeKm.place, to.name)).limit(1);
+    if (routeClash) return { ok: false, error: "Route kilometers already use that place name. Choose another name." };
     await tx.update(hotelRates).set({ place: to.name }).where(eq(hotelRates.place, from));
     await tx.update(vehicleRates).set({ place: to.name }).where(eq(vehicleRates.place, from));
     await tx.update(jeepLines).set({ place: to.name }).where(eq(jeepLines.place, from));
     await tx.update(dayPlans).set({ place: to.name }).where(eq(dayPlans.place, from));
     await tx.update(dayPlans).set({ pricePlace: to.name }).where(eq(dayPlans.pricePlace, from));
     await tx.update(placeHotelNames).set({ place: to.name }).where(eq(placeHotelNames.place, from));
-    // T-74 (BR-90, BR-141): the place's route kilometers follow the rename, unless the new name already has some.
-    const [routeClash] = await tx.select({ place: routeKm.place }).from(routeKm).where(eq(routeKm.place, to.name)).limit(1);
-    if (routeClash) return { ok: false, error: "Route kilometers already use that place name. Choose another name." };
     await tx.update(routeKm).set({ place: to.name }).where(eq(routeKm.place, from));
     // T-59: an option limited to the place keeps it under its new name.
     await tx.execute(sql`update package_options set places = array_replace(places, ${from}, ${to.name}) where ${from} = any(places)`);
