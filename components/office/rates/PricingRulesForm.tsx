@@ -20,6 +20,8 @@ const FIELDS: RuleField[] = [
   { name: "seatInfantFare", label: "Infant with a seat air fare", help: "For each infant with their own seat.", unit: "money" },
   { name: "peoplePerRoom", label: "People per room", help: "Used for the automatic room count, from 1 to 6.", unit: "people" },
   { name: "comfortHours", label: "Comfort limit, hours in a day", help: "A day over this many hours shows Long day. From 0 to 16, in half hours, such as 8 or 7.5.", unit: "hours" },
+  { name: "petrolPerLiter", label: "Petrol, per liter", help: "Used with the kilometers on the Fuel tab. Leave blank to keep the daily fuel on every quote.", unit: "money" },
+  { name: "dieselPerLiter", label: "Diesel, per liter", help: "Used with the kilometers on the Fuel tab. Leave blank to keep the daily fuel on every quote.", unit: "money" },
 ];
 
 // BR-87: the pricing rules the quote reads. The server checks every value when you save.
@@ -55,7 +57,7 @@ export function PricingRulesForm({ rules, savedBy }: { rules: PricingRules; save
                 name={field.name}
                 inputMode={field.unit === "hours" ? "decimal" : "numeric"}
                 autoComplete="off"
-                defaultValue={rules[field.name]}
+                defaultValue={rules[field.name] ?? ""}
                 aria-describedby={helpId(id)}
               />
             );
