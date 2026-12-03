@@ -5,6 +5,7 @@ import { TourCard } from "@/components/TourCard";
 import  FilterSidebar  from "@/components/FilterSidebar";
 import  SearchAndSort  from "@/components/SearchAndSort";
 import { Tour, TourCategory, TourRegion, TransportType } from "@/data/tours";
+import { isTripStyle } from "@/lib/package";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { ChevronLeft, ChevronRight } from "lucide-react";
@@ -21,6 +22,8 @@ function ToursContent({ tours }: { tours: Tour[] }) {
   const [selectedRegions, setSelectedRegions] = useState<TourRegion[]>([]);
   const [selectedTransport, setSelectedTransport] = useState<TransportType[]>([]);
   const [selectedDuration, setSelectedDuration] = useState("all");
+  // T-71 (BR-135): "all", or one trip style. It is read from the address as ?style=Comfort, so a filtered list can be shared.
+  const [selectedStyle, setSelectedStyle] = useState("all");
 
   // Search and sort states
   const [searchQuery, setSearchQuery] = useState("");
@@ -35,7 +38,8 @@ function ToursContent({ tours }: { tours: Tour[] }) {
   const durationQuery = searchParams.get("duration");
   const categoryQuery = searchParams.get("category");
   const transportQuery = searchParams.get("transport");
-  const queryKey = [regionQuery, regionSingle, durationQuery, categoryQuery, transportQuery].join("|");
+  const styleQuery = searchParams.get("style");
+  const queryKey = [regionQuery, regionSingle, durationQuery, categoryQuery, transportQuery, styleQuery].join("|");
   const [appliedQuery, setAppliedQuery] = useState<string | null>(null);
   if (queryKey !== appliedQuery) {
     setAppliedQuery(queryKey);
@@ -47,6 +51,8 @@ function ToursContent({ tours }: { tours: Tour[] }) {
     if (durationQuery) setSelectedDuration(durationQuery);
     if (categoryQuery) setSelectedCategories([categoryQuery as TourCategory]);
     if (transportQuery) setSelectedTransport([transportQuery as TransportType]);
+    // A style that is not one of the four is ignored.
+    if (isTripStyle(styleQuery)) setSelectedStyle(styleQuery);
   }
 
   // Handle category toggle
@@ -76,8 +82,19 @@ function ToursContent({ tours }: { tours: Tour[] }) {
     );
   };
 
+  // The style is also written to the address, so the filtered list can be shared.
+  const handleStyleChange = (value: string) => {
+    const next = isTripStyle(value) ? value : "all";
+    setSelectedStyle(next);
+    const url = new URL(window.location.href);
+    if (next === "all") url.searchParams.delete("style");
+    else url.searchParams.set("style", next);
+    window.history.replaceState(null, "", url);
+  };
+
   // Clear all filters
   const handleClearFilters = () => {
+    handleStyleChange("all");
     setPriceRange([0, 1000000]);
     setSelectedCategories([]);
     setSelectedRegions([]);
@@ -122,6 +139,11 @@ function ToursContent({ tours }: { tours: Tour[] }) {
       result = result.filter((tour) => selectedTransport.includes(tour.transport));
     }
 
+    // Style filter: a tour with no style is not listed
+    if (isTripStyle(selectedStyle)) {
+      result = result.filter((tour) => tour.style === selectedStyle);
+    }
+
     // Duration filter
     if (selectedDuration !== "all") {
       const [min, max] = selectedDuration.split("-").map(Number);
@@ -146,7 +168,7 @@ function ToursContent({ tours }: { tours: Tour[] }) {
     }
 
     return result;
-  }, [tours, searchQuery, priceRange, selectedCategories, selectedRegions, selectedTransport, selectedDuration, sortBy]);
+  }, [tours, searchQuery, priceRange, selectedCategories, selectedRegions, selectedTransport, selectedDuration, selectedStyle, sortBy]);
 
   const filterKey = [
     searchQuery,
@@ -155,6 +177,7 @@ function ToursContent({ tours }: { tours: Tour[] }) {
     selectedRegions.join(","),
     selectedTransport.join(","),
     selectedDuration,
+    selectedStyle,
     sortBy,
   ].join("|");
   const [appliedFilter, setAppliedFilter] = useState(filterKey);
@@ -223,6 +246,8 @@ function ToursContent({ tours }: { tours: Tour[] }) {
           onTransportChange={handleTransportChange}
           selectedDuration={selectedDuration}
           onDurationChange={setSelectedDuration}
+          selectedStyle={selectedStyle}
+          onStyleChange={handleStyleChange}
           onClearFilters={handleClearFilters}
        
         />

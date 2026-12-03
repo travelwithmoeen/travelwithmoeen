@@ -403,6 +403,8 @@ export const dayPlans = pgTable(
   (table) => [
     index("day_plans_place_part_position_idx").on(table.place, table.part, table.position),
     check("day_plans_part_check", sql`${table.part} in ('out_air', 'out_road', 'middle', 'back_air', 'back_road')`),
+    // T-71: the same half-hour check as the stop hours (BR-132), from 0 to 16.
+    check("day_plans_drive_hours_check", sql`${table.driveHours} >= 0 and ${table.driveHours} <= 16 and (${table.driveHours} * 2) = round(${table.driveHours} * 2)`),
   ],
 );
 

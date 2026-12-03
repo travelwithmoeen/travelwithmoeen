@@ -6,6 +6,7 @@ import type { SessionUser } from "@/lib/auth/session";
 import type { BlogSection } from "@/data/blog";
 import type { DestinationSection } from "@/data/destinations";
 import type { PackageType, TourCategory, TourDay } from "@/data/tours";
+import type { TripStyle } from "@/lib/package";
 import { forbidden, type ActionResult } from "@/lib/http/result";
 import { recordActivity } from "@/lib/office/activity";
 import { deleteOfficeFiles, droppedOfficeFiles } from "@/lib/office/media";
@@ -43,6 +44,8 @@ export type TourEditInput = {
   included: string[];
   notIncluded: string[];
   featured: boolean;
+  // T-71 (BR-135): undefined keeps the stored style, null clears it. A save from before T-71 sends none.
+  style?: TripStyle | null;
   itinerary: TourDay[];
   placeSlugs?: string[];
 };
@@ -121,6 +124,7 @@ export async function updateTourAs(actor: SessionUser, input: TourEditInput): Pr
         included: input.included,
         notIncluded: input.notIncluded,
         featured: input.featured,
+        ...(input.style === undefined ? {} : { style: input.style }),
       })
       .where(eq(tours.id, input.id));
     await tx.delete(tourDays).where(eq(tourDays.tourId, input.id));
@@ -210,6 +214,7 @@ export async function createTourAs(actor: SessionUser, input: Omit<TourEditInput
       included: input.included,
       notIncluded: input.notIncluded,
       featured: input.featured,
+      style: input.style ?? null,
       priceSource: "excel",
       sortOrder,
     });

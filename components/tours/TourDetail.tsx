@@ -12,6 +12,7 @@ import { getCategoryBadgeClass, type Tour } from "@/data/tours";
 import { TourOverview } from "@/components/tours/TourOverview";
 import { TourPlaceLabel } from "@/components/tours/TourPlaceLabel";
 import { apiPath } from "@/lib/http/api-path";
+import { styleLabel } from "@/lib/package";
 import { cn } from "@/lib/utils";
 
 const WHATSAPP_BOOKING = "https://wa.me/923339981177";
@@ -100,6 +101,14 @@ export default function TourDetails({ tour }: { tour: Tour | null }) {
                   </Badge>
                 ))}
               </div>
+              {/* T-71 (BR-135): the trip style, apart from the grade badges. */}
+              {tour.style ? (
+                <div className="mb-2">
+                  <Badge variant="outline" className="border-navy text-xs text-navy">
+                    {styleLabel(tour.style)}
+                  </Badge>
+                </div>
+              ) : null}
               <h1 className="mb-2 text-3xl font-bold text-navy md:text-4xl">
                 {tour.name}
               </h1>

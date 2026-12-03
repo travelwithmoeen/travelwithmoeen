@@ -28,6 +28,8 @@ export interface TourDay {
   highlights: string[];
 }
 
+import type { TripStyle } from "@/lib/package";
+
 export interface Tour {
   id: string;
   name: string;
@@ -52,6 +54,8 @@ export interface Tour {
   couplePrice?: number;
   offers?: { category: string; price: number; vehicle: string; hotelName: string }[];
   places?: { slug: string; title: string }[];
+  // T-71 (BR-135): one trip style, or none.
+  style?: TripStyle | null;
 }
 
 

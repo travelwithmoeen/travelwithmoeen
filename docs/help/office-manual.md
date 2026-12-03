@@ -6,6 +6,9 @@
 
 ### 3 December 2026
 
+- New: a tour can have a **Trip style**: Comfort, Luxury, Adventure or Exploration. Choose it in the tour editor, in the **Visibility** card. The website shows it as "Style: Adventure" on the tour card and the tour page.
+- New: the **Tours** page on the website has a **Trip style** filter. A link such as /tours?style=Adventure opens with it chosen, so you can share it.
+- New: the **Package** tab has a **Trip style** too. With **Comfort**, it names each day over the comfort limit. The package document shows the style. The style never changes a price.
 - New: each day in **Day plans** now has **Drive hours** and a list of **Stops**. See **Day plans** under **Setting up packages**.
 - New: a day over the comfort limit shows **Long day**, and a day with an extra stop shows **Rushed day**. They show on **Day plans** and on the **Package** tab. You can still save and send such a day.
 - New: the package document lists the stops of each day with their hours, and the total for the day.
@@ -237,15 +240,16 @@ The package is the document the guest gets. It has a cover, the plan for each da
 
 ![The Package tab with title, categories and options](/help/05-package-tab.png)
 
-*The Package tab: Title, All categories, Flight ticket note, Options and Save package.*
+*The Package tab: Title, Trip style, All categories, Flight ticket note, Options and Save package.*
 
 1. **Title.** The office fills it in from the trip, for example "5 Days Skardu Valley By Air from Islamabad (Couple)". You can type a different title, up to 120 characters.
-2. **All categories.** Tick it to show prices for Deluxe, Executive, Luxury and Ultra Luxury. Leave it empty to show only the quote's own category.
-3. **Flight ticket note.** For air trips. It adds a note with the adult and child air fares.
-4. **Options.** You see the options for this place, for example **Autumn season**, **Basho instead of Deosai** and **Relaxed pace**. Tick the ones the guest wants.
-5. **Pictures.** You can add up to 3. Choose a picture from the website gallery, or click **Choose a photo** to upload one (JPEG, PNG or WebP, up to 5 MB). The first picture is the biggest.
-6. Click **Save package**. The preview and the downloads use what you saved.
-7. Check the **Preview**. Then click **Download PDF** or **Download Word**. **Download PDF** opens the print window. Choose **Save as PDF** there.
+2. **Trip style.** Choose **None**, Comfort, Luxury, Adventure or Exploration. The package document shows it as "Style: Comfort". With **Comfort**, the tab names each day over the comfort limit, such as "Day 3 is about 10 hours, over the 8 hour comfort limit." You can still save and send the package. The style never changes the price.
+3. **All categories.** Tick it to show prices for Deluxe, Executive, Luxury and Ultra Luxury. Leave it empty to show only the quote's own category.
+4. **Flight ticket note.** For air trips. It adds a note with the adult and child air fares.
+5. **Options.** You see the options for this place, for example **Autumn season**, **Basho instead of Deosai** and **Relaxed pace**. Tick the ones the guest wants.
+6. **Pictures.** You can add up to 3. Choose a picture from the website gallery, or click **Choose a photo** to upload one (JPEG, PNG or WebP, up to 5 MB). The first picture is the biggest.
+7. Click **Save package**. The preview and the downloads use what you saved.
+8. Check the **Preview**. Then click **Download PDF** or **Download Word**. **Download PDF** opens the print window. Choose **Save as PDF** there.
 
 What each option does:
 
@@ -261,7 +265,7 @@ Above the form, **Day hours** lists each day that has hours, with its total. A d
 
 *The Preview. This is what the guest gets. Download PDF and Download Word are at the top.*
 
-> **اردو نوٹ:** محفوظ کوٹ کھول کر Package ٹیب پر جائیں۔ عنوان دیکھیں، کیٹیگریز اور آپشنز چنیں، تصویریں لگائیں، پھر Save package دبائیں۔ Preview دیکھ کر Download PDF یا Download Word سے فائل بنائیں۔ پیکج کی قیمت اگلے 10,000 تک بڑھا دی جاتی ہے۔
+> **اردو نوٹ:** محفوظ کوٹ کھول کر Package ٹیب پر جائیں۔ عنوان دیکھیں، کیٹیگریز اور آپشنز چنیں، تصویریں لگائیں، پھر Save package دبائیں۔ Preview دیکھ کر Download PDF یا Download Word سے فائل بنائیں۔ پیکج کی قیمت اگلے 10,000 تک بڑھا دی جاتی ہے۔ Package ٹیب پر Trip style بھی چنا جا سکتا ہے۔ Comfort میں حد سے لمبا دن بتایا جاتا ہے، اور قیمت پر کوئی اثر نہیں پڑتا۔
 
 ## Setting up packages
 
@@ -401,7 +405,7 @@ The Owner and Editors keep the website up to date from the **Content** part of t
 
 | Screen | What you can change |
 |---|---|
-| Tours | Add a tour (**New** → **New tour**). Change its title, days, photos and PDF. Choose the **Places** it belongs to. Or delete it. |
+| Tours | Add a tour (**New** → **New tour**). Change its title, days, photos and PDF. Choose the **Places** it belongs to and its **Trip style**. Or delete it. |
 | Places | The page for each place: banner, sections and photos |
 | Blog | Posts: cover picture and sections (**Add section**, **Remove section**) |
 | Gallery | Photos on the gallery page. You can also use these pictures in a package. |
@@ -415,7 +419,9 @@ To take a file off a page, click **Remove photo**, **Remove PDF** or **Clear pho
 
 Managers cannot upload or delete tours.
 
-> **اردو نوٹ:** Content مینو سے ویب سائٹ کے ٹورز، جگہیں، بلاگ، گیلری، ریویوز، ہوم سلائیڈز اور سائٹ کی تفصیلات بدلیں۔ محفوظ کرتے ہی تبدیلی ویب سائٹ پر آ جاتی ہے۔ تصویر 5 MB اور PDF 10 MB تک ہونی چاہیے۔
+The **Trip style** of a tour is **None**, Comfort, Luxury, Adventure or Exploration. Only the Owner and Editors can set it. The website shows it as "Style: Adventure" on the tour card and the tour page, apart from the hotel categories. The **Tours** page can be filtered by it, for example /tours?style=Adventure. A tour with no style is not listed when a style is chosen.
+
+> **اردو نوٹ:** Content مینو سے ویب سائٹ کے ٹورز، جگہیں، بلاگ، گیلری، ریویوز، ہوم سلائیڈز اور سائٹ کی تفصیلات بدلیں۔ محفوظ کرتے ہی تبدیلی ویب سائٹ پر آ جاتی ہے۔ ہر ٹور کے لیے ایک Trip style (Comfort، Luxury، Adventure یا Exploration) چنا جا سکتا ہے، جو ویب سائٹ پر "Style: Adventure" کی طرح دکھائی دیتا ہے۔ تصویر 5 MB اور PDF 10 MB تک ہونی چاہیے۔
 
 ## Users, roles, backups and activity
 
