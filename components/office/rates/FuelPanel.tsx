@@ -24,6 +24,9 @@ function rupees(value: number | null) {
 
 // T-74 (BR-141, BR-150): the Fuel tab. Every save goes to POST /api/office/rates, which checks the rates
 // permission and every value again.
+// The stored key is lower case, such as "gli car". The tab shows it as "Gli Car".
+const vehicleLabel = (key: string) => key.replace(/\b\w/g, (letter) => letter.toUpperCase());
+
 export function FuelPanel({
   vehicles,
   routes,
@@ -120,21 +123,21 @@ export function FuelPanel({
             const change = (values: Partial<VehicleDraft>) => setVehicleDrafts((current) => ({ ...current, [row.vehicle]: { ...value, ...values } }));
             return (
               <tr key={row.vehicle}>
-                <td data-label="Vehicle">{row.vehicle}</td>
-                <td data-label="Fuel">{fuelSelect(value.fuel, (fuel) => change({ fuel }), `Fuel of ${row.vehicle}`)}</td>
+                <td data-label="Vehicle">{vehicleLabel(row.vehicle)}</td>
+                <td data-label="Fuel">{fuelSelect(value.fuel, (fuel) => change({ fuel }), `Fuel of ${vehicleLabel(row.vehicle)}`)}</td>
                 <td data-label="Kilometers per liter">
-                  <input className="input" aria-label={`Kilometers per liter of ${row.vehicle}`} inputMode="decimal" size={5} autoComplete="off" value={value.kmPerLiter} onChange={(event) => change({ kmPerLiter: event.target.value })} />
+                  <input className="input" aria-label={`Kilometers per liter of ${vehicleLabel(row.vehicle)}`} inputMode="decimal" size={5} autoComplete="off" value={value.kmPerLiter} onChange={(event) => change({ kmPerLiter: event.target.value })} />
                 </td>
                 <td data-label="Actions" className="day-tools">
                   {deleting === `v:${row.vehicle}` ? (
-                    confirm(`Delete the fuel of ${row.vehicle}?`, () => send({ kind: "vehicle_fuel_delete", vehicle: row.vehicle }, "Deleting vehicle fuel", () => setDeleting(null)))
+                    confirm(`Delete the fuel of ${vehicleLabel(row.vehicle)}?`, () => send({ kind: "vehicle_fuel_delete", vehicle: row.vehicle }, "Deleting vehicle fuel", () => setDeleting(null)))
                   ) : (
                     <div className="row-tools">
                       <Button size="sm" variant="primary" disabled={pending} onClick={() => send({ kind: "vehicle_fuel_save", vehicle: row.vehicle, ...value }, "Saving vehicle fuel", () => clear(setVehicleDrafts, row.vehicle))}>
-                        Save<span className="sr-only"> {row.vehicle}</span>
+                        Save<span className="sr-only"> {vehicleLabel(row.vehicle)}</span>
                       </Button>
                       <Button size="sm" variant="ghost" icon="trash" disabled={pending} onClick={() => { setNotice(null); setDeleting(`v:${row.vehicle}`); }}>
-                        Delete<span className="sr-only"> {row.vehicle}</span>
+                        Delete<span className="sr-only"> {vehicleLabel(row.vehicle)}</span>
                       </Button>
                     </div>
                   )}
