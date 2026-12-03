@@ -16,6 +16,7 @@ import {
   dayFlags,
   dayHours,
   DEFAULT_COMFORT_HOURS,
+  entryTicketsOf,
   hotelLine,
   isTripStyle,
   nightPricePlaces,
@@ -269,6 +270,9 @@ export async function buildPackageDocument(quote: SavedQuote, settings: QuotePac
   const extras = packageExtras(place, options, settings.optionIds);
   const { input, typedNights } = savedQuoteInput(quote);
   const pricePlaces = nightPricePlaces(days);
+  // T-76 (BR-143): the entry tickets of the stops on the days with this package's options. A swapped day's
+  // stops drop out here, and the saved quote is not changed.
+  const entryTickets = entryTicketsOf(days);
 
   // BR-109: each grade is priced with the same quote, with only the grade changed. A grade with no
   // offered rate for this trip is left off. The quote's own grade must price.
@@ -278,7 +282,7 @@ export async function buildPackageDocument(quote: SavedQuote, settings: QuotePac
   const prices: PackageGradePrice[] = [];
   let own: Extract<ReturnType<typeof buildQuote>, { ok: true }> | null = null;
   for (const grade of grades) {
-    const priced = buildQuote({ ...input, grade, pricePlaces, nightEdits: grade === quote.grade ? typedNights : [] }, catalog);
+    const priced = buildQuote({ ...input, grade, pricePlaces, entryTickets, nightEdits: grade === quote.grade ? typedNights : [] }, catalog);
     if (!priced.ok) {
       if (grade === quote.grade) return { ok: false, error: priced.error };
       continue;
@@ -301,7 +305,9 @@ export async function buildPackageDocument(quote: SavedQuote, settings: QuotePac
   if (quote.mode === "air" && quote.tickets) included.push(`Air tickets both sides — ${quote.startCity} to ${destination} and back`);
   included.push(quote.mode === "air" ? `Private transport at the destination — ${vehicleText}` : `Private transport — ${vehicleText}`);
   included.push("Fuel & toll tax");
-  if (quote.mode === "air") included.push("Entry tickets");
+  // T-76 (BR-115): with tickets on the days, the stops that have one. Without, an air trip keeps the BR-39 line.
+  if (entryTickets.length > 0) included.push(`Entry tickets — ${[...new Set(entryTickets.map((stop) => stop.name))].join(", ")}`);
+  else if (quote.mode === "air") included.push("Entry tickets");
   if (nights > 0) {
     const stays = nightsByOvernight(days);
     const where = stays.length === 1 ? ` in ${stays[0].place}` : ` — ${stays.map((stay) => `${stay.nights} in ${stay.place}`).join(", ")}`;

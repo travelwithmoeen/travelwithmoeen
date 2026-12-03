@@ -8,7 +8,8 @@ export type DayPlanPart = "out_air" | "out_road" | "middle" | "back_air" | "back
 export type DayPlanSection = { label: string; text: string };
 
 // T-70 (BR-132): a stop of a day, with the hours spent there. Extra marks a stop that makes the day Rushed.
-export type DayPlanStop = { id: number; name: string; hours: number; extra: boolean };
+// T-76 (BR-143): ticket is the entry ticket in rupees for each adult and child, 0 for none.
+export type DayPlanStop = { id: number; name: string; hours: number; extra: boolean; ticket: number };
 
 export const DAY_PLAN_PARTS: readonly DayPlanPart[] = ["out_air", "out_road", "middle", "back_air", "back_road"];
 
@@ -363,6 +364,13 @@ export function packagePrice(total: number, payers: number) {
 // day is the way home and has no night.
 export function nightPricePlaces(days: PackageDay[]) {
   return days.slice(0, -1).map((day) => day.pricePlace);
+}
+
+// T-76 (BR-143): the entry tickets of the stops on the days a trip includes, in day order. packageDays has
+// already cut a short trip, put each option's swapped day in place, and left a day an option swaps out. A free
+// day has no stops. The caller passes the list to buildQuote, which does not call packageDays.
+export function entryTicketsOf(days: PackageDay[]) {
+  return days.flatMap((day) => day.stops.filter((stop) => stop.ticket > 0).map((stop) => ({ name: stop.name, amount: stop.ticket })));
 }
 
 // BR-115: the nights at each overnight place, in the order the trip reaches them, such as 3 in

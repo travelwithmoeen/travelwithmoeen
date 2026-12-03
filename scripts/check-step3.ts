@@ -867,6 +867,7 @@ async function assertOfficeRequests(savedIds: number[]) {
     await assertSeasonPlans(editorCookie, managerCookie);
     await assertFuelByKm(editorCookie, managerCookie);
     await assertGuideByArea(editorCookie, managerCookie);
+    await assertEntryTickets(editorCookie, managerCookie);
     await assertTripStyles(editorCookie, managerCookie, ownerCookie);
     await assertPackageOptions(editorCookie, managerCookie);
     await assertPackageSections(editorCookie, managerCookie);
@@ -4146,7 +4147,7 @@ function assertStopRules() {
   });
   const built = packageDays(
     { place: "T70 Rules Place", mode: "road", days: 4, startCity: "Lahore" },
-    [plan(1, "out_road", 0, "Out", 5, []), plan(2, "middle", 0, "Middle", 3, [{ id: 1, name: "Shangrila from {ORIGIN}", hours: 2, extra: false }]), plan(3, "back_road", 0, "Back", 4, [])],
+    [plan(1, "out_road", 0, "Out", 5, []), plan(2, "middle", 0, "Middle", 3, [{ id: 1, name: "Shangrila from {ORIGIN}", hours: 2, extra: false, ticket: 0 }]), plan(3, "back_road", 0, "Back", 4, [])],
     [],
     [],
   );
@@ -5277,6 +5278,185 @@ async function assertGuideByArea(editorCookie: string, managerCookie: string) {
     await db.delete(activity).where(gt(activity.id, activityBefore?.id ?? 0));
   }
 }
+
+// T-76 (BR-143, BR-115, BR-150, BR-39, BR-70): entry tickets by stop. The Ticket field on a stop, the Entry tickets line in
+// buildQuote for air and road, the package document with its options, and "Services included". It proves "no tickets,
+// no change" before it adds a ticket, and in finally it removes its day plans and stops, option, quotes, and activity rows.
+async function assertEntryTickets(editorCookie: string, managerCookie: string) {
+  const place = "Skardu Valley";
+  const stamp = Date.now();
+  const [activityBefore] = await db.select({ id: max(activity.id) }).from(activity);
+  const planIdsBefore = (await db.select({ id: dayPlans.id }).from(dayPlans)).map((row) => row.id);
+  const optionIdsBefore = (await db.select({ id: packageOptions.id }).from(packageOptions)).map((row) => row.id);
+  const quoteIdsBefore = (await db.select({ id: quotes.id }).from(quotes)).map((row) => row.id);
+  const lastActivity = async () => (await db.select().from(activity).orderBy(desc(activity.id)).limit(1))[0];
+  const stored = async () => JSON.stringify([await db.select().from(dayPlans).orderBy(dayPlans.id), await db.select().from(dayPlanStops).orderBy(dayPlanStops.id)]);
+  // A good save writes one activity row. A refused save changes no day or stop and writes none.
+  const saves = async (form: FormData, cookie: string, status: number, what: string, error?: string) => {
+    const rowsBefore = await activityCount();
+    const snapshot = await stored();
+    const result = await officePost("/api/office/day-plans", form, cookie);
+    if (result.status !== status) throw new Error(`${what} returned ${result.status}, not ${status}: ${result.body.error ?? ""}`);
+    if (error && result.body.error !== error) throw new Error(`${what} said "${result.body.error ?? ""}", not "${error}".`);
+    const written = (await activityCount()) - rowsBefore;
+    if (written !== (status === 200 ? 1 : 0)) throw new Error(`${what} wrote ${written} activity rows.`);
+    if (status !== 200 && (await stored()) !== snapshot) throw new Error(`${what} changed a stored day or stop.`);
+  };
+  const dayAdd = (part: string, title: string) => dayForm({ action: "add", place, part, title, overnight: "Skardu", driveHours: 2 }, [["Morning", `${title}.`]]);
+  type TicketQuote = { status: number; body: { ok?: boolean; error?: string; total?: number; subtotal?: number; lines?: { label: string; amount: number; working: string }[] } };
+  const quote = async (values: Record<string, unknown>, cookie = managerCookie): Promise<TicketQuote> => {
+    const response = await fetch(`${siteBase()}/api/quote`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...(cookie ? { cookie } : {}) },
+      body: JSON.stringify({ ...SKARDU_QUOTE, adults: 2, children: 1, lapInfants: 1, seasonPercent: "20", ...values }),
+    });
+    const body = (await response.json()) as TicketQuote["body"];
+    if (response.status !== 200) throw new Error(`A quote returned ${response.status}: ${body.error ?? ""}`);
+    return { status: response.status, body };
+  };
+  const line = (reply: TicketQuote, label: string) => reply.body.lines?.find((row) => row.label === label);
+  const AIR = { mode: "air", days: 4 };
+  const ROAD = { mode: "road", days: 4 };
+  const made: number[] = [];
+
+  try {
+    // 1. The test days: way out and back by air and by road, and two middle days, the second with the Deosai stop.
+    await saves(dayAdd("out_air", `T76 Out air ${stamp}`), managerCookie, 200, "The way out by air");
+    await saves(dayAdd("back_air", `T76 Back air ${stamp}`), managerCookie, 200, "The way back by air");
+    await saves(dayAdd("out_road", `T76 Out road ${stamp}`), managerCookie, 200, "The way out by road");
+    await saves(dayAdd("back_road", `T76 Back road ${stamp}`), managerCookie, 200, "The way back by road");
+    const plainTitle = `T76 Plain middle ${stamp}`;
+    const deosaiTitle = `T76 Deosai middle ${stamp}`;
+    const swapTitle = `T76 Swapped middle ${stamp}`;
+    await saves(dayAdd("middle", plainTitle), managerCookie, 200, "The plain middle day");
+    await saves(dayAdd("middle", deosaiTitle), managerCookie, 200, "The Deosai middle day");
+    await saves(dayAdd("middle", swapTitle), managerCookie, 200, "The swap middle day");
+    const planOf = async (title: string) => {
+      const [row] = await db.select().from(dayPlans).where(eq(dayPlans.title, title));
+      if (!row) throw new Error(`The test day ${title} was not stored.`);
+      return row;
+    };
+    const deosaiDay = await planOf(deosaiTitle);
+    const swapDay = await planOf(swapTitle);
+    const [swapOption] = await db.insert(packageOptions).values({ name: `T76 Swap ${stamp}`, places: [place], swapFrom: deosaiTitle, swapTo: swapDay.id, sortOrder: 960 }).returning({ id: packageOptions.id });
+
+    // 2. With no ticket on any stop, an air quote adds the BR-39 entry (4,000 each for 3 people), and a road quote adds none.
+    // A stop with a blank ticket stores 0. Every total is kept, to prove it comes back when the ticket is cleared.
+    await saves(formOf({ action: "stop_add", dayId: deosaiDay.id, name: "Deosai", hours: 1, ticket: "" }), managerCookie, 200, "A Deosai stop with a blank ticket");
+    const deosai = (await db.select().from(dayPlanStops).where(eq(dayPlanStops.dayPlanId, deosaiDay.id)))[0];
+    if (!deosai || deosai.ticket !== 0) throw new Error("A blank ticket was not stored as 0.");
+    const cases = { air: AIR, road: ROAD, air2: { mode: "air", days: 2 }, air3: { mode: "air", days: 3 }, road3: { mode: "road", days: 3 }, only: { hotelChoice: "only", nights: 3 }, skardu: { adults: 2, children: 0, lapInfants: 0 } };
+    const baseline: Record<string, TicketQuote> = {};
+    for (const [name, values] of Object.entries(cases)) baseline[name] = await quote(values);
+    const air0 = baseline.air;
+    if (line(air0, "Entry")?.amount !== 12000 || line(air0, "Entry tickets") || line(air0, "Infant extra")?.amount !== 800) throw new Error("With no tickets, the air quote did not add the BR-39 entry of 12,000 and the 800 infant extra.");
+    if (line(baseline.road, "Entry") || line(baseline.road, "Entry tickets")) throw new Error("With no tickets, the road quote added an entry line.");
+    if (baseline.skardu.body.total !== 140400) throw new Error(`The Skardu test quote was ${baseline.skardu.body.total}, not 140,400.`);
+
+    // 3. A ticket is read within BR-70: -1, text, and over 10,000,000 are refused, and an Editor gets 403. Nothing changes.
+    const stopSave = (ticket: string | number) => formOf({ action: "stop_update", id: deosai.id, name: "Deosai", hours: 1, ticket });
+    await saves(stopSave(-1), managerCookie, 400, "A ticket of -1", "Enter an amount that is not negative.");
+    await saves(stopSave("free"), managerCookie, 400, "A ticket of text", "Enter a number.");
+    await saves(stopSave("1500.5"), managerCookie, 400, "A ticket of 1500.5", "Enter a number.");
+    await saves(stopSave(10000001), managerCookie, 400, "A ticket over 10,000,000", "Enter an amount of 10,000,000 rupees or less.");
+    await saves(formOf({ action: "stop_add", dayId: deosaiDay.id, name: "Bad ticket", hours: 1, ticket: "-5" }), managerCookie, 400, "A new stop with a ticket of -5", "Enter an amount that is not negative.");
+    await saves(stopSave(1500), editorCookie, 403, "An Editor's ticket save");
+
+    // 4. A 1,500 ticket on the Deosai stop. One activity row. The Day plans route and page carry it.
+    await saves(stopSave(1500), managerCookie, 200, "Setting the Deosai ticket to 1,500");
+    const changed = await lastActivity();
+    if (changed?.kind !== "day_plan" || changed.recordId !== String(deosaiDay.id) || !changed.text.startsWith("Changed stop Deosai")) throw new Error(`The ticket save activity row is ${JSON.stringify(changed)}.`);
+    const desk = (await fetch(`${siteBase()}/api/office/day-plans?place=${encodeURIComponent(place)}`, { headers: { cookie: managerCookie } }).then((response) => response.json())) as { desk?: { days: { id: number; stops: { name: string; ticket: number }[] }[] } };
+    if (desk.desk?.days.find((day) => day.id === deosaiDay.id)?.stops[0]?.ticket !== 1500) throw new Error("The Day plans route does not carry the stop's ticket.");
+
+    // 5. The air quote for 2 adults, 1 child, 1 lap infant, whose 4 days include the Deosai day: Entry tickets of 4,500, no
+    // BR-39 entry, and the 800 infant extra stays. The subtotal moves by -12,000 + 4,500.
+    const air = await quote(AIR);
+    const airTickets = line(air, "Entry tickets");
+    if (airTickets?.amount !== 4500 || airTickets.working !== "Deosai 1,500 × 3 people") throw new Error(`The air Entry tickets line is ${JSON.stringify(airTickets)}.`);
+    if (line(air, "Entry") || line(air, "Infant extra")?.amount !== 800) throw new Error("The air quote with a ticket still has the BR-39 entry, or lost the infant extra.");
+    if (air.body.subtotal !== (air0.body.subtotal ?? 0) - 12000 + 4500) throw new Error(`The air subtotal is ${air.body.subtotal}, not ${(air0.body.subtotal ?? 0) - 12000 + 4500}.`);
+    // The same trip by road adds the 4,500 too.
+    const road = await quote(ROAD);
+    if (line(road, "Entry tickets")?.amount !== 4500 || road.body.subtotal !== (baseline.road.body.subtotal ?? 0) + 4500) throw new Error("The road quote did not add the Deosai tickets of 4,500.");
+    // A quote too short to include the day adds no ticket: 2 days has no middle day, 3 days has only the plain one.
+    for (const name of ["air2", "air3", "road3"] as const) {
+      const short = await quote(cases[name]);
+      if (line(short, "Entry tickets") || short.body.total !== baseline[name].body.total) throw new Error(`The short quote ${name} added a ticket or changed its total.`);
+    }
+    // Hotel only adds none.
+    const only = await quote(cases.only);
+    if (line(only, "Entry tickets") || only.body.total !== baseline.only.body.total) throw new Error("A Hotel only quote added an entry ticket.");
+    // A guest sees the same total, and an infant is free: the same quote with no infant has the same ticket line.
+    const guest = await quote(AIR, "");
+    if (guest.body.total !== air.body.total) throw new Error("A guest air quote does not have the Entry tickets in its total.");
+    if (line(await quote({ ...AIR, lapInfants: 0 }), "Entry tickets")?.amount !== 4500) throw new Error("An infant changed the entry tickets.");
+    // Two stops add up: Deosai 1,500 + Khunjerab 800 = 2,300 for each of 3 people.
+    await saves(formOf({ action: "stop_add", dayId: deosaiDay.id, name: "Khunjerab", hours: 1, ticket: 800 }), managerCookie, 200, "A second ticketed stop");
+    const two = line(await quote(AIR), "Entry tickets");
+    if (two?.amount !== 6900 || two.working !== "Deosai 1,500 + Khunjerab 800 = 2,300 × 3 people") throw new Error(`The two stop Entry tickets line is ${JSON.stringify(two)}.`);
+    await db.delete(dayPlanStops).where(eq(dayPlanStops.name, "Khunjerab"));
+    // The bigger days of the 5 day Skardu test quote include the day, and a saved quote keeps the total it was priced at.
+    if ((await quote(cases.skardu)).body.total === 140400) throw new Error("The 5 day Skardu quote ignored the ticket.");
+    const saved = await officePost("/api/office/rates", formOf({ kind: "quote", place, startCity: "Islamabad", mode: "air", days: "4", adults: "2", children: "1", lapInfants: "1", seatInfants: "0", grade: "Deluxe", vehicle: "Gli Car", seasonPercent: "20" }), managerCookie);
+    if (saved.status !== 200 || !saved.body.href) throw new Error(`The air quote save was refused: ${saved.body.error ?? saved.status}.`);
+    const quoteId = Number(saved.body.href.split("/").at(-1));
+    made.push(quoteId);
+    const savedTotal = async () => (await db.select().from(quotes).where(eq(quotes.id, quoteId)))[0].total;
+    if ((await savedTotal()) !== air.body.total) throw new Error(`The saved quote total ${await savedTotal()} is not the quote's ${air.body.total}.`);
+    const totalAtSave = await savedTotal();
+
+    // 6. The package document, with the package's options. Without an option it includes the day, shows the stop in
+    // Services included, and prices with the ticket. With the option that swaps the day out it shows the prices without the
+    // ticket, and the saved quote's total does not change.
+    const documentOf = async () => (await (await fetch(`${siteBase()}/api/office/quotes/${quoteId}/package`, { headers: { cookie: managerCookie } })).text()).replace(/<!-- -->/g, "");
+    const deluxeTotal = (html: string) => {
+      const match = />Deluxe<\/td>[\s\S]*?font-size:16px;">([\d,]+)<\/div>/.exec(html);
+      if (!match) throw new Error("The package document has no Deluxe price.");
+      return Number(match[1].replace(/,/g, ""));
+    };
+    const savePackage = async (optionIds: number[]) => {
+      const form = formOf({ title: `T76 package ${stamp}`, flightNote: "on" });
+      for (const id of optionIds) form.append("optionId", String(id));
+      const result = await officePost(`/api/office/quotes/${quoteId}/package`, form, managerCookie);
+      if (result.status !== 200) throw new Error(`The package save returned ${result.status}: ${result.body.error ?? ""}`);
+    };
+    await savePackage([]);
+    let html = await documentOf();
+    if (!html.includes("Entry tickets — Deosai")) throw new Error("Services included does not have the Deosai entry tickets line.");
+    if (deluxeTotal(html) !== packagePrice(air.body.total ?? 0, 3).total) throw new Error(`The document's Deluxe price is ${deluxeTotal(html)}, not that of the quote with the ticket.`);
+    await savePackage([swapOption.id]);
+    html = await documentOf();
+    if (html.includes("Entry tickets — Deosai") || html.includes(deosaiTitle)) throw new Error("The package with the swap still shows the swapped out day's ticket or title.");
+    if (!html.includes("Entry tickets")) throw new Error("An air package with no ticket lost the BR-39 entry tickets line.");
+    if (deluxeTotal(html) !== packagePrice(air0.body.total ?? 0, 3).total) throw new Error(`The document with the swap prices ${deluxeTotal(html)}, not that of the quote with no ticket.`);
+    // A large ticket makes the difference show through the rounding.
+    await saves(stopSave(20000), managerCookie, 200, "Raising the Deosai ticket to 20,000");
+    const swapped = deluxeTotal(await documentOf());
+    if (swapped !== packagePrice(air0.body.total ?? 0, 3).total) throw new Error("The swapped document's price changed with a ticket on the day it swaps out.");
+    await savePackage([]);
+    if (deluxeTotal(await documentOf()) <= packagePrice(air.body.total ?? 0, 3).total) throw new Error("The package with no option did not rise with the larger ticket.");
+    if ((await savedTotal()) !== totalAtSave) throw new Error("The saved quote's total changed when its package or a ticket changed.");
+
+    // 7. A ticket of 0 returns every quote to its starting total.
+    await saves(stopSave(""), managerCookie, 200, "Clearing the Deosai ticket");
+    for (const [name, values] of Object.entries(cases)) {
+      const again = await quote(values);
+      if (again.body.total !== baseline[name].body.total || JSON.stringify(again.body.lines) !== JSON.stringify(baseline[name].body.lines)) throw new Error(`The ${name} quote did not return to its starting lines after the ticket was cleared.`);
+    }
+  } finally {
+    if (made.length > 0) await db.delete(quotes).where(inArray(quotes.id, made));
+    const newQuotes = (await db.select({ id: quotes.id }).from(quotes)).map((row) => row.id).filter((id) => !quoteIdsBefore.includes(id) && !made.includes(id));
+    if (newQuotes.length > 0) await db.delete(quotes).where(inArray(quotes.id, newQuotes));
+    const addedOptions = (await db.select({ id: packageOptions.id }).from(packageOptions)).map((row) => row.id).filter((id) => !optionIdsBefore.includes(id));
+    if (addedOptions.length > 0) await db.delete(packageOptions).where(inArray(packageOptions.id, addedOptions));
+    // The stops go with their days.
+    const addedPlans = (await db.select({ id: dayPlans.id }).from(dayPlans)).map((row) => row.id).filter((id) => !planIdsBefore.includes(id));
+    if (addedPlans.length > 0) await db.delete(dayPlans).where(inArray(dayPlans.id, addedPlans));
+    await db.delete(activity).where(gt(activity.id, activityBefore?.id ?? 0));
+  }
+}
+
 
 type StyleReply = { ok?: boolean; error?: string; href?: string };
 
