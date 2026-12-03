@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Tour, getCategoryBadgeClass } from "@/data/tours";
 import { TourPlaceLabel } from "@/components/tours/TourPlaceLabel";
+import { styleLabel } from "@/lib/package";
 import { cn } from "@/lib/utils";
 
 interface TourCardProps {
@@ -40,6 +41,12 @@ export function TourCard({ tour, view }: TourCardProps) {
         {tour.featured && (
           <Badge className="absolute left-3 top-3 bg-gold text-black">
             Featured
+          </Badge>
+        )}
+        {/* T-71 (BR-135): the trip style, apart from the grade badges below. */}
+        {tour.style && (
+          <Badge variant="outline" className="absolute bottom-3 left-3 border-navy bg-white/90 text-navy">
+            {styleLabel(tour.style)}
           </Badge>
         )}
         {tour.code && (

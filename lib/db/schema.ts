@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import {
   boolean,
   check,
+  date,
   integer,
   jsonb,
   numeric,
@@ -260,7 +261,74 @@ export const pricingRules = pgTable("pricing_rules", {
   peoplePerRoom: integer("people_per_room").notNull(),
   // T-70 (BR-133): a day over this many hours shows Long day. It starts at 8 and is typed in half hours.
   comfortHours: numeric("comfort_hours", { precision: 3, scale: 1, mode: "number" }).notNull().default(8),
+  // T-73 (BR-141): the fuel prices per liter, typed in the office from T-74. Null until then.
+  petrolPerLiter: integer("petrol_per_liter"),
+  dieselPerLiter: integer("diesel_per_liter"),
 });
+
+// T-73 (BR-139): the season plans. A season has a first and a last day, as a day and a month of a year
+// that is not a leap year, and runs across the new year when the first day falls after the last. margin is
+// a whole percent from 0 to 100, or null for no margin of its own. Overlaps are refused by the save, not here.
+export const seasonPlans = pgTable(
+  "season_plans",
+  {
+    id: serial("id").primaryKey(),
+    name: text("name").notNull().unique("season_plans_name_unique"),
+    fromMonth: integer("from_month").notNull(),
+    fromDay: integer("from_day").notNull(),
+    toMonth: integer("to_month").notNull(),
+    toDay: integer("to_day").notNull(),
+    margin: integer("margin"),
+    sortOrder: integer("sort_order").notNull().default(0),
+  },
+  (table) => [
+    check("season_plans_margin_check", sql`${table.margin} is null or (${table.margin} >= 0 and ${table.margin} <= 100)`),
+    check(
+      "season_plans_dates_check",
+      sql`${table.fromMonth} between 1 and 12 and ${table.toMonth} between 1 and 12 and ${table.fromDay} between 1 and 31 and ${table.toDay} between 1 and 31`,
+    ),
+  ],
+);
+
+// T-73 (design section 20, used from T-74): the fuel of each vehicle, matched with vehicleKey in lib/quote.ts.
+export const vehicleFuel = pgTable(
+  "vehicle_fuel",
+  {
+    vehicle: text("vehicle").primaryKey(),
+    fuel: text("fuel").notNull(),
+    kmPerLiter: numeric("km_per_liter", { precision: 3, scale: 1, mode: "number" }).notNull(),
+  },
+  (table) => [check("vehicle_fuel_fuel_check", sql`${table.fuel} in ('petrol', 'diesel')`)],
+);
+
+// T-73 (design section 20, used from T-74): the kilometers of a route. An air route's start_city is Air.
+export const routeKm = pgTable(
+  "route_km",
+  {
+    place: text("place").notNull(),
+    startCity: text("start_city").notNull(),
+    mode: text("mode").notNull(),
+    outAndBack: integer("out_and_back").notNull(),
+    perMiddleDay: integer("per_middle_day").notNull().default(0),
+  },
+  (table) => [primaryKey({ columns: [table.place, table.startCity, table.mode] })],
+);
+
+// T-73 (design section 20, used from T-74): a place's own guide price for each day.
+export const guideRates = pgTable("guide_rates", {
+  place: text("place").primaryKey(),
+  perDay: integer("per_day").notNull(),
+});
+
+// T-73 (design section 20, used from T-77): one row for each guest save, to count them for the limits.
+export const guestQuoteSaves = pgTable(
+  "guest_quote_saves",
+  {
+    addressHash: text("address_hash").notNull(),
+    savedAt: timestamp("saved_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index("guest_quote_saves_address_saved_idx").on(table.addressHash, table.savedAt)],
+);
 
 // BR-87 and BR-88: the dinner rate per night and the lunch rate per day, per person, for each grade.
 export const mealRates = pgTable("meal_rates", {
@@ -301,9 +369,23 @@ export const quotes = pgTable(
     total: integer("total").notNull(),
     // T-37h (BR-31, BR-50): with, none, or only. Quotes saved before drizzle/0010_hotel_choice.sql are with.
     hotelChoice: text("hotel_choice").notNull().default("with"),
+    // T-73 (BR-140): the travel date and the name of the season it fell in. Null when the quote had no date,
+    // or the date fell in no season.
+    travelDate: date("travel_date", { mode: "string" }),
+    seasonName: text("season_name"),
+    // T-73 (BR-144): TWM- and 6 characters, never used twice. lib/quote-code.ts makes it.
+    code: text("code").notNull(),
+    // T-73: office or guest. T-77 saves the guest ones.
+    source: text("source").notNull().default("office"),
+    // T-73 (used from T-78): the flight details, plain text.
+    flights: text("flights").notNull().default(""),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
-  (table) => [check("quotes_hotel_choice_check", sql`${table.hotelChoice} in ('with', 'none', 'only')`)],
+  (table) => [
+    check("quotes_hotel_choice_check", sql`${table.hotelChoice} in ('with', 'none', 'only')`),
+    check("quotes_source_check", sql`${table.source} in ('office', 'guest')`),
+    uniqueIndex("quotes_code_idx").on(table.code),
+  ],
 );
 
 export const quoteNights = pgTable("quote_nights", {
@@ -403,6 +485,8 @@ export const dayPlans = pgTable(
   (table) => [
     index("day_plans_place_part_position_idx").on(table.place, table.part, table.position),
     check("day_plans_part_check", sql`${table.part} in ('out_air', 'out_road', 'middle', 'back_air', 'back_road')`),
+    // T-71: the same half-hour check as the stop hours (BR-132), from 0 to 16.
+    check("day_plans_drive_hours_check", sql`${table.driveHours} >= 0 and ${table.driveHours} <= 16 and (${table.driveHours} * 2) = round(${table.driveHours} * 2)`),
   ],
 );
 
@@ -419,6 +503,8 @@ export const dayPlanStops = pgTable(
     name: text("name").notNull(),
     hours: numeric("hours", { precision: 3, scale: 1, mode: "number" }).notNull().default(0),
     extra: boolean("extra").notNull().default(false),
+    // T-73 (used from T-76): the entry ticket for each adult and child, in rupees. 0 for none.
+    ticket: integer("ticket").notNull().default(0),
   },
   (table) => [
     index("day_plan_stops_day_position_idx").on(table.dayPlanId, table.position),

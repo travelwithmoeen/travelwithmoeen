@@ -1,3 +1,5 @@
+import { seasonFor, type SeasonPlan } from "@/lib/seasons";
+
 export const GUEST_GRADES = ["Deluxe", "Executive", "Luxury", "Ultra Luxury"] as const;
 export type GuestGrade = (typeof GUEST_GRADES)[number];
 export type HotelGrade = GuestGrade | "Premier";
@@ -110,6 +112,13 @@ export type PricingRules = {
   peoplePerRoom: number;
 };
 
+// T-74 (BR-141): the fuel of a vehicle, matched with vehicleKey, and the kilometers of a route. An air
+// route's startCity is Air.
+export type VehicleFuelRow = { vehicle: string; fuel: "petrol" | "diesel"; kmPerLiter: number };
+// T-75 (BR-142): a place's own guide price for each day.
+export type GuideRateRow = { place: string; perDay: number };
+export type RouteKmRow = { place: string; startCity: string; mode: TripMode; outAndBack: number; perMiddleDay: number };
+
 // BR-87 and BR-88: per person, dinner for each night and lunch for each day.
 export type MealRateRow = { grade: string; dinner: number; lunch: number };
 
@@ -129,9 +138,18 @@ export type RateCatalog = {
   startCities: StartCityRow[];
   jeeps: JeepLineRow[];
   seasonPercent: MarginPercent;
+  // T-73 (BR-139): the season plans, read for the travel date. Left out, or empty, no date has a season.
+  seasonPlans?: SeasonPlan[];
   // Null until the pricing rules are stored (drizzle/0004_pricing_rules.sql).
   rules: PricingRules | null;
   meals: MealRateRow[];
+  // T-74 (BR-141): fuel by kilometers. Left out, empty, or with no price, every day keeps its daily fuel.
+  vehicleFuel?: VehicleFuelRow[];
+  routeKm?: RouteKmRow[];
+  // T-75 (BR-142): the places' own guide prices. Left out, or with no row for the place, the guide per day in the pricing rules.
+  guideRates?: GuideRateRow[];
+  petrolPerLiter?: number | null;
+  dieselPerLiter?: number | null;
 };
 
 // BR-46 and BR-84: a night changed on the office Quote screen. It has a typed rate for every room that
@@ -169,12 +187,19 @@ export type QuoteInput = {
   lunch?: boolean;
   // BR-89: the air tickets, on unless the office turns them off. A guest quote always has them.
   tickets?: boolean;
+  // BR-140, BR-22: the margin an Owner or a Manager sent. Without it, the margin of the season of the travel
+  // date, T-73, and without that, the saved margin in BR-22.
   seasonPercent?: MarginPercent;
+  // T-73 (BR-140): the travel date, YYYY-MM-DD, already checked by readTravelDate.
+  travelDate?: string;
   nightEdits?: NightEdit[];
   // T-61 (BR-112): the priced-as place of each night, night 1 first, from a package's day plans. A
   // blank place, a missing night, or a place with no offered rate row for this trip uses the quote's
   // place. A guest quote never sends it.
   pricePlaces?: string[];
+  // T-76 (BR-143): the entry tickets of the stops on the trip's days, built by the caller from the day plans
+  // with packageDays, because lib/package.ts calls buildQuote. A ticket is for each adult and child.
+  entryTickets?: { name: string; amount: number }[];
   dayEdits?: DayEdit[];
   paidExtras?: { name: string; amount: number }[];
   otherNote?: string;
@@ -185,7 +210,8 @@ export type QuoteInput = {
 };
 
 export type NightLine = { night: number; rate: number; hotelName: string };
-export type DayLine = { day: number; vehicle: string; rent: number; fuel: number; toll: number; cleared: boolean };
+// T-74 (BR-141): fuelWorking is set on a day whose fuel came from kilometers, such as "650 km × 280 ÷ 14 km per liter".
+export type DayLine = { day: number; vehicle: string; rent: number; fuel: number; toll: number; cleared: boolean; fuelWorking?: string };
 // working is the sum behind the amount, shown next to it on the office quote (BR-93). It is built here
 // from the same numbers as the amount. Read as a sum, with the words and "on night 2" left out, its
 // numbers give the amount. A guest response never has lines (BR-50).
@@ -198,6 +224,8 @@ export type QuoteSuccess = {
   profit: number;
   total: number;
   seasonPercent: MarginPercent;
+  // T-73 (BR-140): the season the travel date fell in, or null for no date or no season.
+  seasonName: string | null;
   nights: NightLine[];
   days: DayLine[];
   lines: QuoteLine[];
@@ -252,6 +280,38 @@ export function findStartCity(startCities: StartCityRow[], name: string) {
 export function airFares(air: AirExtraRow, start: StartCityRow, rules: PricingRules) {
   const adultFare = air.islamabadTicket + start.airExtra;
   return { adultFare, childFare: Math.round((adultFare * rules.childFarePercent) / 100) };
+}
+
+// T-75 (BR-142): the guide's price for each day. A place with its own price uses it, and every other place uses
+// the guide per day in the pricing rules (BR-87). The working says which one priced the line.
+function guidePriceFor(catalog: RateCatalog, rules: PricingRules, place: string) {
+  const own = catalog.guideRates?.find((row) => row.place === place);
+  return own ? { perDay: own.perDay, text: `${rupeeText(own.perDay)} a day (${place} guide price)` } : { perDay: rules.guidePerDay, text: rupeeText(rules.guidePerDay) };
+}
+
+// T-74 (BR-141): fuel by kilometers, on the day list buildQuote has made. Day 1 and the last day each have
+// half the out and back kilometers (which can end in .5), a one-day trip has all of them, and each other day
+// has the middle-day kilometers. A day's fuel is km x price per liter / km per liter, rounded up to the rupee,
+// and it replaces the day's daily fuel. A cleared day, a day in the typed set (a jeep day, an Other vehicle),
+// and a day whose vehicle has no fuel row or whose fuel has no price keep the fuel they have. All of it is
+// whole-number arithmetic in half kilometers and tenths of a liter, so no float error can move a rupee.
+function applyFuelByKm(days: DayLine[], typed: Set<number>, totalDays: number, catalog: RateCatalog, route: RouteKmRow | undefined) {
+  if (!route) return;
+  for (const day of days) {
+    if (day.cleared || typed.has(day.day)) continue;
+    const fuelRow = catalog.vehicleFuel?.find((row) => vehicleKey(row.vehicle) === vehicleKey(day.vehicle));
+    const price = fuelRow ? (fuelRow.fuel === "petrol" ? catalog.petrolPerLiter : catalog.dieselPerLiter) : null;
+    if (!fuelRow || !price || price < 1) continue;
+    const tenths = Math.round(fuelRow.kmPerLiter * 10);
+    if (tenths < 1) continue;
+    const edge = day.day === 1 || day.day === totalDays;
+    const halfKm = totalDays === 1 ? route.outAndBack * 2 : edge ? route.outAndBack : route.perMiddleDay * 2;
+    // km x price / (tenths / 10) = halfKm x price x 5 / tenths
+    const top = halfKm * price * 5;
+    day.fuel = Math.floor((top + tenths - 1) / tenths);
+    const km = halfKm / 2;
+    day.fuelWorking = `${km.toLocaleString("en-US", { maximumFractionDigits: 1 })} km × ${rupeeText(price)} ÷ ${fuelRow.kmPerLiter} km per liter`;
+  }
 }
 
 export function buildQuote(input: QuoteInput, catalog: RateCatalog): QuoteResult {
@@ -479,6 +539,8 @@ export function buildQuote(input: QuoteInput, catalog: RateCatalog): QuoteResult
     }
   }
   const days: DayLine[] = [];
+  // T-74: days whose fuel was typed, which fuel by kilometers leaves alone.
+  const typedFuelDays = new Set<number>();
   for (let day = 1; transport && day <= input.days; day += 1) {
     const edit = input.dayEdits?.find((row) => row.day === day);
     if (!edit || edit.cleared) {
@@ -496,6 +558,7 @@ export function buildQuote(input: QuoteInput, catalog: RateCatalog): QuoteResult
       if (edit.rent === undefined || edit.fuel === undefined || !whole(edit.rent) || !whole(edit.fuel)) {
         return { ok: false, error: "Enter the rent and fuel for the jeep on that day." };
       }
+      typedFuelDays.add(day);
       days.push({ day, vehicle: "Jeep", rent: edit.rent, fuel: edit.fuel, toll, cleared: false });
       continue;
     }
@@ -520,6 +583,9 @@ export function buildQuote(input: QuoteInput, catalog: RateCatalog): QuoteResult
     }
     days.push({ day, vehicle: named.vehicle, rent: named.rent, fuel: named.fuel, toll, cleared: false });
   }
+  // An Other vehicle keeps its typed fuel on every day that uses it. A higher vehicle on a day is a rate row.
+  if (other) for (const day of days) if (day.vehicle === vehicleName) typedFuelDays.add(day.day);
+  applyFuelByKm(days, typedFuelDays, input.days, catalog, transport ? catalog.routeKm?.find((row) => row.place === place && row.startCity === tripCity && row.mode === input.mode) : undefined);
 
   const activeDays = days.filter((day) => !day.cleared);
   const dailyVehicle = activeDays.reduce((sum, day) => sum + day.rent + day.fuel, 0);
@@ -527,23 +593,24 @@ export function buildQuote(input: QuoteInput, catalog: RateCatalog): QuoteResult
   // BR-93: "1 × Gli Car · ((8,000 rent + 0 fuel) × 5 days + 0 toll)". Days with the same vehicle and
   // amounts are counted together. A vehicle name typed for Other can hold digits, so it shows as Other.
   const baseName = other ? "Other" : vehicleName;
-  const dayGroups: { vehicle: string; rent: number; fuel: number; count: number }[] = [];
+  const dayGroups: { vehicle: string; rent: number; fuel: number; fuelWorking: string; count: number }[] = [];
   for (const day of activeDays) {
     const name = day.vehicle === vehicleName ? baseName : day.vehicle;
-    const group = dayGroups.find((row) => row.vehicle === name && row.rent === day.rent && row.fuel === day.fuel);
+    const group = dayGroups.find((row) => row.vehicle === name && row.rent === day.rent && row.fuel === day.fuel && row.fuelWorking === (day.fuelWorking ?? ""));
     if (group) group.count += 1;
-    else dayGroups.push({ vehicle: name, rent: day.rent, fuel: day.fuel, count: 1 });
+    else dayGroups.push({ vehicle: name, rent: day.rent, fuel: day.fuel, fuelWorking: day.fuelWorking ?? "", count: 1 });
   }
   const daySums = dayGroups.map(
     (group) =>
-      `(${rupeeText(group.rent)} rent + ${rupeeText(group.fuel)} fuel) × ${countText(group.count, "day", "days")}${dayGroups.length > 1 ? ` ${group.vehicle}` : ""}`,
+      `(${rupeeText(group.rent)} rent + ${rupeeText(group.fuel)} fuel${group.fuelWorking ? ` (${group.fuelWorking})` : ""}) × ${countText(group.count, "day", "days")}${dayGroups.length > 1 ? ` ${group.vehicle}` : ""}`,
   );
   const vehicleWorking =
     dayGroups.length === 0
       ? "0 days with a vehicle"
       : `${vehicleCount} × ${dayGroups.length === 1 ? `${dayGroups[0].vehicle} · ` : ""}(${[...daySums, `${rupeeText(toll)} toll`].join(" + ")})`;
   // Hotel only has no guide (design section 5).
-  const guideCost = transport && input.guide ? rules.guidePerDay * input.days : 0;
+  const guidePrice = guidePriceFor(catalog, rules, place);
+  const guideCost = transport && input.guide ? guidePrice.perDay * input.days : 0;
   // Infants are not counted for meals or breakfast.
   const mealPeople = input.adults + input.children;
   // Hotel only keeps Dinner for each night, and Lunch for the nights plus one, which are its days.
@@ -560,6 +627,9 @@ export function buildQuote(input: QuoteInput, catalog: RateCatalog): QuoteResult
   // BR-39 and BR-41: the air extras need transport, so Hotel only has none. The sticker also needs a
   // hotel, so No hotel has no sticker.
   const tickets = input.tickets !== false;
+  // T-76 (BR-143): Hotel only has no transport, so it has no entry tickets. Road and air both add them.
+  const entryStops = transport ? (input.entryTickets ?? []).filter((stop) => Number.isInteger(stop.amount) && stop.amount > 0) : [];
+  const entryTicketSum = entryStops.reduce((sum, stop) => sum + stop.amount, 0);
   let ticketWorking = "";
   let ticketCost = 0;
   let welcomeCost = 0;
@@ -584,6 +654,8 @@ export function buildQuote(input: QuoteInput, catalog: RateCatalog): QuoteResult
     }
     welcomeCost = catalog.air.welcomePack * mealPeople;
     entryCost = catalog.air.entry * mealPeople;
+    // T-76 (BR-143): when the days have a ticket, the Entry tickets line replaces the BR-39 entry.
+    if (entryTicketSum > 0) entryCost = 0;
     infantExtraCost = catalog.air.infantExtra * (input.lapInfants + input.seatInfants);
     // T-55 (BR-41, sign-off row S-10): the sticker is per vehicle, not per room.
     stickerCost = withHotel ? catalog.air.sticker * vehicleCount : 0;
@@ -605,7 +677,7 @@ export function buildQuote(input: QuoteInput, catalog: RateCatalog): QuoteResult
   const lines: QuoteLine[] = [];
   if (transport) lines.push({ label: "Vehicle", amount: vehicleCost, working: vehicleWorking });
   if (withHotel) lines.push({ label: "Hotel", amount: hotelCost, working: hotelWorking });
-  if (guideCost > 0) lines.push({ label: "Guide", amount: guideCost, working: `${rupeeText(rules.guidePerDay)} × ${countText(input.days, "day", "days")}` });
+  if (guideCost > 0) lines.push({ label: "Guide", amount: guideCost, working: `${guidePrice.text} × ${countText(input.days, "day", "days")}` });
   if (dinnerCost > 0 && mealRate) {
     lines.push({ label: "Dinner", amount: dinnerCost, working: `${people(mealPeople)} × ${rupeeText(mealRate.dinner)} × ${countText(nightsCount, "night", "nights")}` });
   }
@@ -623,6 +695,14 @@ export function buildQuote(input: QuoteInput, catalog: RateCatalog): QuoteResult
   if (ticketCost > 0) lines.push({ label: "Air tickets", amount: ticketCost, working: ticketWorking });
   if (welcomeCost > 0) lines.push({ label: "Welcome pack", amount: welcomeCost, working: `${people(mealPeople)} × ${rupeeText(catalog.air.welcomePack)}` });
   if (entryCost > 0) lines.push({ label: "Entry", amount: entryCost, working: `${people(mealPeople)} × ${rupeeText(catalog.air.entry)}` });
+  if (entryTicketSum > 0) {
+    const parts = entryStops.map((stop) => `${stop.name} ${rupeeText(stop.amount)}`).join(" + ");
+    lines.push({
+      label: "Entry tickets",
+      amount: entryTicketSum * mealPeople,
+      working: `${entryStops.length > 1 ? `${parts} = ${rupeeText(entryTicketSum)}` : parts} × ${people(mealPeople)}`,
+    });
+  }
   if (infantExtraCost > 0) lines.push({ label: "Infant extra", amount: infantExtraCost, working: `${countText(infants, "infant", "infants")} × ${rupeeText(catalog.air.infantExtra)}` });
   if (stickerCost > 0) lines.push({ label: "Sticker", amount: stickerCost, working: `${countText(vehicleCount, "vehicle", "vehicles")} × ${rupeeText(catalog.air.sticker)}` });
   for (const jeep of jeepCosts) lines.push(jeep);
@@ -634,7 +714,10 @@ export function buildQuote(input: QuoteInput, catalog: RateCatalog): QuoteResult
   }
 
   const subtotal = lines.reduce((sum, line) => sum + line.amount, 0);
-  const margin = input.seasonPercent ?? catalog.seasonPercent;
+  // T-73 (BR-140): the margin a staff member sent, then the margin of the season of the travel date, then the
+  // saved margin in BR-22. A season with no margin of its own, a date in no season, and no date use BR-22.
+  const season = seasonFor(input.travelDate, catalog.seasonPlans ?? []);
+  const margin = input.seasonPercent ?? season?.margin ?? catalog.seasonPercent;
   if (!isMarginPercent(margin)) {
     return { ok: false, error: "The profit margin is a whole number from 0 to 100." };
   }
@@ -663,6 +746,7 @@ export function buildQuote(input: QuoteInput, catalog: RateCatalog): QuoteResult
     profit,
     total: subtotal + profit,
     seasonPercent: margin,
+    seasonName: season?.name ?? null,
     nights,
     days,
     lines,

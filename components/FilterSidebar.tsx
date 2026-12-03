@@ -11,6 +11,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { TourCategory, TourRegion, TransportType, type Tour } from "@/data/tours";
+import { isTripStyle, TRIP_STYLES } from "@/lib/package";
 import { cn } from "@/lib/utils";
 
 interface FilterSidebarProps {
@@ -28,6 +29,9 @@ interface FilterSidebarProps {
   onTransportChange: (transport: TransportType) => void;
   selectedDuration: string;
   onDurationChange: (value: string) => void;
+  // T-71 (BR-135): "all", or one trip style.
+  selectedStyle: string;
+  onStyleChange: (value: string) => void;
   onClearFilters: () => void;
 }
 
@@ -53,6 +57,8 @@ export default function FilterSidebar({
   onTransportChange,
   selectedDuration,
   onDurationChange,
+  selectedStyle,
+  onStyleChange,
   onClearFilters,
 }: FilterSidebarProps) {
   const categories: TourCategory[] = Array.from(
@@ -243,6 +249,26 @@ export default function FilterSidebar({
               {durations.map((duration) => (
                 <SelectItem key={duration.value} value={duration.value}>
                   {duration.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        {/* Trip style */}
+        <div className="mb-8">
+          <Label className="mb-3 block text-sm font-semibold text-navy">
+            Trip style
+          </Label>
+          <Select value={isTripStyle(selectedStyle) ? selectedStyle : "all"} onValueChange={onStyleChange}>
+            <SelectTrigger aria-label="Trip style">
+              <SelectValue placeholder="All styles" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All styles</SelectItem>
+              {TRIP_STYLES.map((style) => (
+                <SelectItem key={style} value={style}>
+                  {style}
                 </SelectItem>
               ))}
             </SelectContent>

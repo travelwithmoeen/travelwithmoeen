@@ -1,5 +1,7 @@
 import { getQuoteAccess } from "@/lib/auth/quote-access";
 import { buildQuote, HOTEL_CHOICES, MAX_COUNT, readHotelChoice, readMarginPercent, type DayEdit, type HotelChoice, type MarginPercent, type NightEdit, type QuoteInput } from "@/lib/quote";
+import { readTravelDate } from "@/lib/seasons";
+import { entryTicketsForQuote } from "@/lib/entry-tickets";
 import { loadCatalog, readAmount, readCount, readHotelOnlyDays, readNightEdit } from "@/lib/rates";
 
 function text(body: Record<string, unknown>, key: string) {
@@ -30,7 +32,12 @@ export async function POST(request: Request) {
   if (!lapInfants.ok) return Response.json(lapInfants, { status: 400 });
   const seatInfants = readCount(text(body, "seatInfants") || "0", "the infants with a seat", 60);
   if (!seatInfants.ok) return Response.json(seatInfants, { status: 400 });
-  // An Owner or Manager may price one quote at another margin. A guest quote always uses the saved one.
+  // T-73 (BR-140): an optional travel date, YYYY-MM-DD. A date that does not exist, one more than 3 years
+  // after today, and a guest date before today in Pakistan time are refused. The office may use a past date.
+  const travelDate = readTravelDate(text(body, "travelDate"), signedIn ? "office" : "guest");
+  if (!travelDate.ok) return Response.json(travelDate, { status: 400 });
+  // An Owner or Manager may price one quote at another margin. A guest quote uses the margin of the season
+  // of its travel date, T-73, or else the saved one.
   let margin: MarginPercent | undefined;
   const marginText = text(body, "seasonPercent").trim();
   if (rateEditor && marginText) {
@@ -58,6 +65,7 @@ export async function POST(request: Request) {
     // BR-89: only the office can leave the air tickets out. A guest quote always has them.
     tickets: rateEditor ? body.tickets !== false : true,
     seasonPercent: margin,
+    ...(travelDate.date ? { travelDate: travelDate.date } : {}),
     otherNote: text(body, "otherNote"),
   };
   // BR-92: only an Owner or a Manager can type a vehicle count. A guest gets the automatic count.
@@ -127,6 +135,8 @@ export async function POST(request: Request) {
     input.paidExtras = paidExtras;
   }
   const catalog = await loadCatalog();
+  // T-76 (BR-143): the entry tickets of the stops on the trip's days, for a guest and for staff alike.
+  input.entryTickets = await entryTicketsForQuote(input);
   const quote = buildQuote(input, catalog);
   if (!quote.ok) return Response.json(quote, { status: 400 });
   if (!signedIn) {

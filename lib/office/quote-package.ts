@@ -16,7 +16,9 @@ import {
   dayFlags,
   dayHours,
   DEFAULT_COMFORT_HOURS,
+  entryTicketsOf,
   hotelLine,
+  isTripStyle,
   nightPricePlaces,
   nightsByOvernight,
   optionsFor,
@@ -24,8 +26,10 @@ import {
   packageExtras,
   packagePrice,
   QUOTE_PACKAGE_LIMITS,
+  TRIP_STYLES,
   type PackageDay,
   type PackageSection,
+  type TripStyle,
 } from "@/lib/package";
 import { airFares, buildQuote, DEFAULT_HOTEL_CHOICE, findStartCity, GUEST_GRADES, isHotelChoice, type HotelChoice, storedPlace, vehicleKey, type DayEdit, type NightEdit, type QuoteInput, type TripMode } from "@/lib/quote";
 import { loadCatalog } from "@/lib/rates";
@@ -76,6 +80,8 @@ export type QuotePackageSettings = {
   flightNote: boolean;
   optionIds: number[];
   pictures: string[];
+  // T-71 (BR-135): one trip style, or none. It never changes a price.
+  style: TripStyle | null;
 };
 
 export type PackageGradePrice = { grade: string; hotels: string; total: number; perPerson: number | null };
@@ -84,6 +90,7 @@ export type PackageDocument = {
   title: string;
   badge: string | null;
   intro: string | null;
+  style: TripStyle | null;
   route: string;
   routeOptions: string | null;
   headline: string;
@@ -221,8 +228,8 @@ export function savedQuoteInput(quote: SavedQuote): { input: QuoteInput; typedNi
 
 async function storedSettings(quote: SavedQuote): Promise<{ settings: QuotePackageSettings; saved: boolean }> {
   const [row] = await db.select().from(quotePackages).where(eq(quotePackages.quoteId, quote.id)).limit(1);
-  if (!row) return { settings: { title: defaultPackageTitle(quote), allGrades: false, flightNote: true, optionIds: [], pictures: [] }, saved: false };
-  return { settings: { title: row.title, allGrades: row.allGrades, flightNote: row.flightNote, optionIds: row.optionIds, pictures: row.pictures }, saved: true };
+  if (!row) return { settings: { title: defaultPackageTitle(quote), allGrades: false, flightNote: true, optionIds: [], pictures: [], style: null }, saved: false };
+  return { settings: { title: row.title, allGrades: row.allGrades, flightNote: row.flightNote, optionIds: row.optionIds, pictures: row.pictures, style: isTripStyle(row.style) ? row.style : null }, saved: true };
 }
 
 function mealsText(quote: SavedQuote, nights: number) {
@@ -263,6 +270,9 @@ export async function buildPackageDocument(quote: SavedQuote, settings: QuotePac
   const extras = packageExtras(place, options, settings.optionIds);
   const { input, typedNights } = savedQuoteInput(quote);
   const pricePlaces = nightPricePlaces(days);
+  // T-76 (BR-143): the entry tickets of the stops on the days with this package's options. A swapped day's
+  // stops drop out here, and the saved quote is not changed.
+  const entryTickets = entryTicketsOf(days);
 
   // BR-109: each grade is priced with the same quote, with only the grade changed. A grade with no
   // offered rate for this trip is left off. The quote's own grade must price.
@@ -272,7 +282,7 @@ export async function buildPackageDocument(quote: SavedQuote, settings: QuotePac
   const prices: PackageGradePrice[] = [];
   let own: Extract<ReturnType<typeof buildQuote>, { ok: true }> | null = null;
   for (const grade of grades) {
-    const priced = buildQuote({ ...input, grade, pricePlaces, nightEdits: grade === quote.grade ? typedNights : [] }, catalog);
+    const priced = buildQuote({ ...input, grade, pricePlaces, entryTickets, nightEdits: grade === quote.grade ? typedNights : [] }, catalog);
     if (!priced.ok) {
       if (grade === quote.grade) return { ok: false, error: priced.error };
       continue;
@@ -295,7 +305,9 @@ export async function buildPackageDocument(quote: SavedQuote, settings: QuotePac
   if (quote.mode === "air" && quote.tickets) included.push(`Air tickets both sides — ${quote.startCity} to ${destination} and back`);
   included.push(quote.mode === "air" ? `Private transport at the destination — ${vehicleText}` : `Private transport — ${vehicleText}`);
   included.push("Fuel & toll tax");
-  if (quote.mode === "air") included.push("Entry tickets");
+  // T-76 (BR-115): with tickets on the days, the stops that have one. Without, an air trip keeps the BR-39 line.
+  if (entryTickets.length > 0) included.push(`Entry tickets — ${[...new Set(entryTickets.map((stop) => stop.name))].join(", ")}`);
+  else if (quote.mode === "air") included.push("Entry tickets");
   if (nights > 0) {
     const stays = nightsByOvernight(days);
     const where = stays.length === 1 ? ` in ${stays[0].place}` : ` — ${stays.map((stay) => `${stay.nights} in ${stay.place}`).join(", ")}`;
@@ -322,6 +334,7 @@ export async function buildPackageDocument(quote: SavedQuote, settings: QuotePac
       title: settings.title,
       badge: extras.badge,
       intro: extras.intro,
+      style: settings.style,
       route: `${quote.startCity} – ${destination} – ${quote.startCity}, by ${quote.mode}`,
       routeOptions: others.length > 0 ? `Options available from ${others.length === 1 ? others[0] : `${others.slice(0, -1).join(", ")} and ${others.at(-1)}`}` : null,
       headline: `${party} • ${vehicleText} • ${quote.grade} category`,
@@ -438,11 +451,18 @@ export async function saveQuotePackageAs(actor: SessionUser, idText: string, for
       if (pictures.includes(address)) return { ok: false, error: "Choose each picture once." };
       pictures.push(address);
     }
+    // T-71 (BR-135): the trip style. A save that does not send it keeps the stored one, a blank is None, and any
+    // other value that is not one of the four is refused with 400.
+    const styleValue = formData.get("style");
+    if (styleValue !== null && String(styleValue) !== "" && !isTripStyle(String(styleValue))) {
+      return { ok: false, error: `Choose a trip style: ${TRIP_STYLES.join(", ")}, or none.` };
+    }
+    const style = styleValue === null ? (await storedSettings(quote)).settings.style : String(styleValue) === "" ? null : (String(styleValue) as TripStyle);
     const allGrades = checked(formData.get("allGrades"));
     const flightNote = checked(formData.get("flightNote"));
     await db.transaction(async (tx) => {
       await lockRateNames(tx);
-      const values = { title: title.value, allGrades, flightNote, optionIds, pictures };
+      const values = { title: title.value, allGrades, flightNote, optionIds, pictures, style };
       await tx.insert(quotePackages).values({ quoteId: quote.id, ...values }).onConflictDoUpdate({ target: quotePackages.quoteId, set: values });
       await recordActivity(tx, actor, { kind: "quote_package", recordId: quote.id, text: `Saved the package for quote ${quote.id}, ${title.value}` });
     });

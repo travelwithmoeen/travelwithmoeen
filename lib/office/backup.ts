@@ -8,6 +8,7 @@ import {
   dayPlans,
   dayPlanStops,
   guestRequests,
+  guideRates,
   hotelRates,
   jeepLines,
   loginFailures,
@@ -28,6 +29,8 @@ import {
   reviews,
   rolePermissions,
   roles,
+  routeKm,
+  seasonPlans,
   seasons,
   siteSettings,
   slides,
@@ -36,6 +39,7 @@ import {
   tourPlaces,
   tours,
   users,
+  vehicleFuel,
   vehicleRates,
 } from "@/lib/db/schema";
 import { isOwner } from "@/lib/auth/permissions";
@@ -85,6 +89,12 @@ export const BACKUP_TABLES = [
   ["package_options", packageOptions],
   ["package_sections", packageSections],
   ["quote_packages", quotePackages],
+  // T-73: the season plans and the Phase 3 rate tables. guest_quote_saves is not backed up: it only counts
+  // saves for the limits in BR-145.
+  ["season_plans", seasonPlans],
+  ["vehicle_fuel", vehicleFuel],
+  ["route_km", routeKm],
+  ["guide_rates", guideRates],
   ["activity", activity],
 ] as const;
 

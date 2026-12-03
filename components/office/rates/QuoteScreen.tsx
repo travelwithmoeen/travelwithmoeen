@@ -12,6 +12,7 @@ import { Table } from "@/components/office/ui/Table";
 import { apiPath } from "@/lib/http/api-path";
 import { postOfficeForm } from "@/lib/http/office-client";
 import type { ActionResult } from "@/lib/http/result";
+import { GUEST_MARGIN_HELP, seasonFor, type SeasonPlan } from "@/lib/seasons";
 import { GUEST_GRADES, HOTEL_CHOICE_LABELS, HOTEL_CHOICES, MARGIN_MAX, type HotelChoice, type QuoteOptions, type TripMode } from "@/lib/quote";
 
 // T-37h (BR-46, BR-84): one night of Change per night. pick is blank for the starting rate, a guest
@@ -40,6 +41,8 @@ type QuoteFields = {
   lapInfants: string;
   seatInfants: string;
   seasonPercent: string;
+  // T-73 (BR-140): the travel date, YYYY-MM-DD, or blank.
+  travelDate: string;
   guide: boolean;
   // Dinner each night. The field keeps the name meals, which the server reads.
   meals: boolean;
@@ -72,6 +75,8 @@ type QuoteResult = {
   profit: number;
   total: number;
   seasonPercent: number;
+  // T-73: the season of the travel date, or null.
+  seasonName: string | null;
   lines: { label: string; amount: number; working: string }[];
   nights: { night: number; rate: number; hotelName: string }[];
   days: { day: number; vehicle: string; rent: number; fuel: number; toll: number; cleared: boolean }[];
@@ -87,6 +92,7 @@ type QuoteResult = {
 // The rates the Stay and services switches show beside each choice (BR-94).
 export type QuoteRates = {
   guidePerDay: number | null;
+  guideByPlace: Record<string, number>;
   meals: { grade: string; dinner: number; lunch: number }[];
   islamabadTicket: number | null;
   airExtras: Record<string, number>;
@@ -147,6 +153,7 @@ function quoteRequest(fields: QuoteFields) {
     seasonPercent: fields.seasonPercent,
     otherNote: fields.otherNote,
   };
+  if (fields.travelDate) body.travelDate = fields.travelDate;
   if (fields.roomCount?.trim()) body.roomCount = fields.roomCount;
   if (fields.vehicleCount?.trim()) body.vehicleCount = fields.vehicleCount;
   if (fields.vehicle === OTHER) {
@@ -168,6 +175,8 @@ type QuoteScreenProps = {
   options: QuoteOptions;
   vehicles: string[];
   margin: number;
+  // T-73 (BR-139): the season plans, for the margin a travel date starts at.
+  seasonPlans: SeasonPlan[];
   rates: QuoteRates;
 };
 
@@ -193,7 +202,7 @@ function offered(fields: QuoteFields, options: QuoteOptions): QuoteFields {
 
 // The Quote tab, laid out like the costing desk (BR-94): Route, Party, Stay and services, then the
 // changes, with the price and each line's working beside the form, or above it on a phone.
-export function QuoteScreen({ options, vehicles, margin, rates }: QuoteScreenProps) {
+export function QuoteScreen({ options, vehicles, margin, seasonPlans, rates }: QuoteScreenProps) {
   const [fields, setFields] = useState<QuoteFields>(() => offered({
     hotelChoice: "with",
     nightPlan: "same",
@@ -210,6 +219,7 @@ export function QuoteScreen({ options, vehicles, margin, rates }: QuoteScreenPro
     lapInfants: "0",
     seatInfants: "0",
     seasonPercent: String(margin),
+    travelDate: "",
     guide: false,
     meals: false,
     lunch: false,
@@ -263,6 +273,13 @@ export function QuoteScreen({ options, vehicles, margin, rates }: QuoteScreenPro
     }, 350);
     return () => window.clearTimeout(timer);
   }, [fields]);
+
+  // T-73 (BR-140): choosing or changing the travel date sets the margin field to the season's margin, or to the
+  // saved margin when the date has no season or the season has no margin of its own. Staff can then change it.
+  const chooseDate = (travelDate: string) => {
+    setSaved(null);
+    setFields((current) => ({ ...current, travelDate, seasonPercent: String(seasonFor(travelDate, seasonPlans)?.margin ?? margin) }));
+  };
 
   // T-37h: the days and the nights follow each other when the choice changes, so a 5-day quote is 4
   // nights on Hotel only. Going back to Same hotel all nights drops the night changes.
@@ -515,9 +532,26 @@ export function QuoteScreen({ options, vehicles, margin, rates }: QuoteScreenPro
           <Card title={hotel ? "Stay and services" : "Services"} description={hotel ? "The hotel grade and what the quote includes, each with its rate." : "What the quote includes, each with its rate. No hotel has no meals."}>
             <div className="form-grid">
               {hotel ? choose("grade", "Hotel grade", GUEST_GRADES.map((grade) => [grade, grade])) : null}
+              <Field
+                id="quote-travelDate"
+                label="Travel date"
+                optional
+                help={result?.seasonName ? `Season: ${result.seasonName}.` : "Choosing a date sets the profit margin to its season's margin. A date in no season uses the saved margin."}
+              >
+                <input
+                  className="input"
+                  id="quote-travelDate"
+                  name="travelDate"
+                  type="date"
+                  autoComplete="off"
+                  value={fields.travelDate}
+                  aria-describedby={helpId("quote-travelDate")}
+                  onChange={(event) => chooseDate(event.target.value)}
+                />
+              </Field>
               <div className="field full quote-services">
                 {air ? service("tickets", "Air tickets", adultFare === null ? "" : `${rupees(adultFare)} an adult`) : null}
-                {transport ? service("guide", "Tour guide", rates.guidePerDay === null ? "" : `${rupees(rates.guidePerDay)} a day`) : null}
+                {transport ? service("guide", "Tour guide", (rates.guideByPlace[fields.place] ?? rates.guidePerDay) === null ? "" : `${rupees(rates.guideByPlace[fields.place] ?? rates.guidePerDay ?? 0)} a day`) : null}
                 {hotel ? service("meals", "Dinner", mealRate ? `${rupees(mealRate.dinner)} a person a night` : "No rate for this grade") : null}
                 {hotel ? service("lunch", "Lunch", mealRate ? `${rupees(mealRate.lunch)} a person a day` : "No rate for this grade") : null}
               </div>
@@ -536,7 +570,7 @@ export function QuoteScreen({ options, vehicles, margin, rates }: QuoteScreenPro
                   onChange={(event) => set("seasonPercent", event.target.value)}
                 />
                 <p className="help" id={helpId("quote-seasonPercent")}>
-                  Starts at the saved margin, {margin} percent. Guests always get the saved margin.
+                  Starts at the saved margin, {margin} percent, or at the margin of the travel date&apos;s season. {GUEST_MARGIN_HELP}
                 </p>
               </div>
               <div className="field">
@@ -759,6 +793,12 @@ export function QuoteScreen({ options, vehicles, margin, rates }: QuoteScreenPro
                   <dd className="sum-sub">{rupees(result.subtotal)}</dd>
                   <dt>Profit, {result.seasonPercent} percent</dt>
                   <dd>{rupees(result.profit)}</dd>
+                  {result.seasonName ? (
+                    <>
+                      <dt>Season</dt>
+                      <dd>{result.seasonName}</dd>
+                    </>
+                  ) : null}
                   <dt className="sum-total">Guest total</dt>
                   <dd className="sum-total">{rupees(result.total)}</dd>
                   {result.averageNightly ? (

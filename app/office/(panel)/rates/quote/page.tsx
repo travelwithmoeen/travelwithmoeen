@@ -11,9 +11,11 @@ export default async function RatesQuotePage() {
   // BR-94: the rates the Stay and services switches show. The quote itself is priced on the server.
   const rates: QuoteRates = {
     guidePerDay: desk.rules?.guidePerDay ?? null,
+    // T-75 (BR-142): the places with their own guide price.
+    guideByPlace: Object.fromEntries(desk.guideRates.map((row) => [row.place, row.perDay])),
     meals: desk.meals.map((row) => ({ grade: row.grade, dinner: row.dinner, lunch: row.lunch })),
     islamabadTicket: desk.air?.islamabadTicket ?? null,
     airExtras: Object.fromEntries(desk.startCities.map((city) => [city.name, city.airExtra])),
   };
-  return <QuoteScreen options={options} vehicles={vehicles} margin={desk.seasonPercent} rates={rates} />;
+  return <QuoteScreen options={options} vehicles={vehicles} margin={desk.seasonPercent} seasonPlans={desk.seasonPlans} rates={rates} />;
 }
