@@ -12,6 +12,7 @@ import {
   quoteExtras,
   quoteNights,
   quotes,
+  routeKm,
   seasons,
   startCities,
   vehicleRates,
@@ -24,6 +25,7 @@ import { readRecordId } from "@/lib/office/record-id";
 import { AIR_RATE_CITY, buildQuote, findStartCity, HOTEL_CHOICE_LABELS, HOTEL_GRADES, readHotelChoice, MAX_COUNT, readMarginPercent, vehicleKey, type DayEdit, type MarginPercent, type NightEdit, type QuoteInput, type TripMode } from "@/lib/quote";
 import { insertWithCode } from "@/lib/quote-code";
 import { addSeasonPlanAs, deleteSeasonPlanAs, saveSeasonPlanAs } from "@/lib/office/seasons";
+import { deleteRouteKmAs, deleteVehicleFuelAs, readFuelPrice, saveRouteKmAs, saveVehicleFuelAs } from "@/lib/office/fuel";
 import { readTravelDate } from "@/lib/seasons";
 import { loadCatalog, loadRateDesk, readAmount, readCount, readHotelOnlyDays, readHours, readNightEdit } from "@/lib/rates";
 
@@ -220,12 +222,15 @@ export async function saveStartCityAs(actor: SessionUser, formData: FormData): P
       // two sets of rates, so it is refused.
       const [hotelClash] = await tx.select({ id: hotelRates.id }).from(hotelRates).where(eq(hotelRates.startCity, name.name)).limit(1);
       const [vehicleClash] = await tx.select({ id: vehicleRates.id }).from(vehicleRates).where(eq(vehicleRates.startCity, name.name)).limit(1);
-      if (hotelClash || vehicleClash) return { ok: false, error: "Rate rows already use that start city name. Choose another name." };
+      const [routeClash] = await tx.select({ place: routeKm.place }).from(routeKm).where(eq(routeKm.startCity, name.name)).limit(1);
+      if (hotelClash || vehicleClash || routeClash) return { ok: false, error: "Rate rows already use that start city name. Choose another name." };
     }
     await tx.update(startCities).set(values).where(eq(startCities.id, current.id));
     if (renamed) {
       await tx.update(hotelRates).set({ startCity: name.name }).where(eq(hotelRates.startCity, current.name));
       await tx.update(vehicleRates).set({ startCity: name.name }).where(eq(vehicleRates.startCity, current.name));
+      // T-74 (BR-91, BR-141): the start city's routes follow the rename.
+      await tx.update(routeKm).set({ startCity: name.name }).where(eq(routeKm.startCity, current.name));
     }
     await recordActivity(tx, actor, {
       kind: "start_city",
@@ -335,6 +340,10 @@ export async function renamePlaceAs(actor: SessionUser, formData: FormData): Pro
     await tx.update(dayPlans).set({ place: to.name }).where(eq(dayPlans.place, from));
     await tx.update(dayPlans).set({ pricePlace: to.name }).where(eq(dayPlans.pricePlace, from));
     await tx.update(placeHotelNames).set({ place: to.name }).where(eq(placeHotelNames.place, from));
+    // T-74 (BR-90, BR-141): the place's route kilometers follow the rename, unless the new name already has some.
+    const [routeClash] = await tx.select({ place: routeKm.place }).from(routeKm).where(eq(routeKm.place, to.name)).limit(1);
+    if (routeClash) return { ok: false, error: "Route kilometers already use that place name. Choose another name." };
+    await tx.update(routeKm).set({ place: to.name }).where(eq(routeKm.place, from));
     // T-59: an option limited to the place keeps it under its new name.
     await tx.execute(sql`update package_options set places = array_replace(places, ${from}, ${to.name}) where ${from} = any(places)`);
     await recordActivity(tx, actor, { kind: "place_rename", text: `Renamed rate place ${from} to ${to.name}` });
@@ -378,6 +387,12 @@ export async function savePricingRulesAs(actor: SessionUser, formData: FormData)
   // T-70 (BR-133): the comfort limit, in half hours from 0 to 16. A save that does not send it keeps the stored one.
   const comfort = readHours(formData.get("comfortHours"), "the comfort limit");
   if (!comfort.ok) return comfort;
+  // T-74 (BR-141): the fuel prices per liter. Blank is null, which turns fuel by kilometers off, and a field that
+  // was not sent keeps the stored price.
+  const petrol = readFuelPrice(formData.get("petrolPerLiter"), "petrol");
+  if (!petrol.ok) return petrol;
+  const diesel = readFuelPrice(formData.get("dieselPerLiter"), "diesel");
+  if (!diesel.ok) return diesel;
   const values = {
     guidePerDay: guide.amount,
     breakfastPerPerson: breakfast.amount,
@@ -386,6 +401,8 @@ export async function savePricingRulesAs(actor: SessionUser, formData: FormData)
     seatInfantFare: seatInfant.amount,
     peoplePerRoom: perRoom.count,
     ...(comfort.value === null ? {} : { comfortHours: comfort.value }),
+    ...(petrol.value === undefined ? {} : { petrolPerLiter: petrol.value }),
+    ...(diesel.value === undefined ? {} : { dieselPerLiter: diesel.value }),
   };
   const [row] = await db.select({ id: pricingRules.id }).from(pricingRules).orderBy(pricingRules.id).limit(1);
   await db.transaction(async (tx) => {
@@ -644,6 +661,11 @@ export async function savePriceFromKind(actor: SessionUser, formData: FormData):
   if (kind === "vehicle_rate_add") return addVehicleRateAs(actor, formData);
   if (kind === "place_rename") return renamePlaceAs(actor, formData);
   if (kind === "season") return saveMarginAs(actor, formData);
+  // T-74 (BR-141, BR-150): the vehicles' fuel and the routes' kilometers.
+  if (kind === "vehicle_fuel_save") return saveVehicleFuelAs(actor, formData);
+  if (kind === "vehicle_fuel_delete") return deleteVehicleFuelAs(actor, formData);
+  if (kind === "route_km_save") return saveRouteKmAs(actor, formData);
+  if (kind === "route_km_delete") return deleteRouteKmAs(actor, formData);
   // T-73 (BR-139, BR-150): the season plans.
   if (kind === "season_plan_save") return saveSeasonPlanAs(actor, formData);
   if (kind === "season_plan_add") return addSeasonPlanAs(actor, formData);

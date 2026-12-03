@@ -24,6 +24,9 @@ export const ACTIVITY_AREA_OF_KIND = {
   meal_rate: "rates",
   // T-73 (BR-150): a season plan added, saved, or deleted.
   season_plan: "rates",
+  // T-74 (BR-141, BR-150): a vehicle's fuel and a route's kilometers added, saved, or deleted.
+  vehicle_fuel: "rates",
+  route_km: "rates",
   quote: "rates",
   // T-58 (BR-116): a day plan added, changed, moved, or deleted, and a hotel-names line saved.
   day_plan: "rates",

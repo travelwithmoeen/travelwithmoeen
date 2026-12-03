@@ -12,6 +12,8 @@
 - New: a saved quote keeps its travel date and the name of its season.
 - New: every saved quote gets its own code, such as TWM-ABC234.
 - Quotes with no travel date, and quotes whose season has no margin, are priced exactly as before.
+- New: **Fuel by kilometers**. **Pricing rules** has **Petrol, per liter** and **Diesel, per liter**. The new **Fuel** tab holds the fuel and the kilometers per liter of each vehicle, and the kilometers of each route. With a price, a route and a vehicle, each day's fuel is worked out from the kilometers. See **Fuel by kilometers**.
+- With no fuel price, nothing changes: every quote keeps the daily fuel of the vehicle rate.
 
 ### 3 December 2026
 
@@ -353,7 +355,8 @@ The tabs under **Rates and quotes** hold the numbers for every quote. When you s
 | Start cities | For each city: **Road trips** and **Air trips** switches, the air extra, and the long-route extra (after how many days, and how much per vehicle per day) | Which cities a trip can start from, tickets from that city, and long road trips from Lahore |
 | Profit margin | The saved margin, as a whole percent | Every guest quote, and the first margin on an office quote |
 | Seasons | For each season: the name, the first and last day, and a margin or none | The margin of a quote that has a travel date. See Seasons. |
-| Pricing rules | Tour guide per day, arrival breakfast, child and infant air fares, people per room, the comfort limit in hours, and Dinner and Lunch rates for each grade | The guide, breakfast, meal and ticket lines, the number of rooms, and which days show **Long day** |
+| Fuel | For each vehicle: petrol or diesel, and kilometers per liter. For each route: the kilometers out and back, and for each middle day. See Fuel by kilometers. | The fuel of each day on the vehicle line |
+| Pricing rules | Tour guide per day, arrival breakfast, child and infant air fares, people per room, the comfort limit in hours, the petrol and diesel price per liter, and Dinner and Lunch rates for each grade | The guide, breakfast, meal and ticket lines, the number of rooms, which days show **Long day**, and the fuel of each day when the **Fuel** tab is set up |
 | Day plans, Package options, Fixed sections | The text of the package | The package document (see Setting up packages) |
 
 To add a new rate, click **Add rate** on the **Hotels** or **Vehicles** tab. To add a new place, click **Add rate** on the **Hotels** tab, type the new name in **Place**, and add its first hotel rate. Then add its vehicle rates on the **Vehicles** tab. To rename a place, click **Rename a place**. The new name is used on every hotel rate, vehicle rate and jeep line of that place, in one save. To add a city that trips start from, click **Add start city** on the **Start cities** tab.
@@ -382,6 +385,24 @@ Leave **Margin** blank for a season with no margin of its own. Then its quotes u
 The office refuses a season that shares a day with another season, a day that does not exist (29 February, 31 April), a name that is empty or longer than 40 characters, and a margin that is not a whole number from 0 to 100. The April dates are for Moeen to confirm, and you can change them here.
 
 > **اردو نوٹ:** Seasons ٹیب میں ہر سیزن کا نام، پہلا دن، آخری دن اور منافع ہوتا ہے۔ منافع خالی چھوڑیں تو اس سیزن کی کوٹس محفوظ شدہ منافع استعمال کرتی ہیں۔ دو سیزن کا کوئی دن ایک جیسا نہیں ہو سکتا۔ 29 فروری اور 31 اپریل جیسے دن نہیں چلتے۔ سیزن بدلنے کا اختیار صرف Owner اور Manager کو ہے۔
+
+### Fuel by kilometers
+
+Fuel can be priced from the kilometers of the trip, instead of the daily fuel of the vehicle rate. It needs three things:
+
+1. The petrol and diesel price per liter on the **Pricing rules** tab. Leave a price blank to keep the daily fuel. A price must be above 0.
+2. On the **Fuel** tab, under **Vehicle fuel**, the vehicle's fuel (**Petrol** or **Diesel**) and its **Kilometers per liter**, from 0.1 to 99.9. The office starts with Gli Car, petrol, 14, and Prado, diesel, 5. A vehicle is found by its name, so Prado and Parado are one.
+3. On the **Fuel** tab, under **Route kilometers**, the route: the place, the start city, **Road** or **Air**, the **Kilometers out and back**, and the **Kilometers, each middle day**. Each can be from 0 to 99,999. An air route always has the start city **Air**.
+
+Each day of the trip then has its own kilometers. Day 1 and the last day each have half of the kilometers out and back. A trip of one day has all of them. Every day in between has the middle-day kilometers. A day's fuel is its kilometers times the price per liter, divided by the kilometers per liter, and rounded up to the next rupee.
+
+Example: petrol 280, Gli Car 14 kilometers per liter, and Skardu Valley from Islamabad by road with 1,300 kilometers out and back and 60 for each middle day. A 5-day trip has fuel of 13,000, 1,200, 1,200, 1,200 and 13,000, which is 29,600. At petrol 285 it is 13,233, 1,222, 1,222, 1,222 and 13,233, which is 30,132.
+
+On the quote, the vehicle line shows the working, for example "650 km × 280 ÷ 14 km per liter". A day that is cleared has no fuel. A jeep day and an **Other** vehicle keep the fuel you typed. A day with no route, a vehicle with no row on the **Fuel** tab, or a fuel with no price keeps the daily fuel of the vehicle rate. A day with a higher vehicle uses that vehicle's own kilometers per liter.
+
+Click **Save** on a row to save it. Type a new row at the bottom and click **Add vehicle** or **Add route**. **Delete** removes a row, and the daily fuel is used again. Renaming a place or a start city keeps its routes. A new price applies to the next quote. A saved quote keeps its total. Only the Owner and the Manager can change fuel.
+
+> **اردو نوٹ:** Fuel ٹیب میں ہر گاڑی کا ایندھن (پیٹرول یا ڈیزل) اور کلومیٹر فی لیٹر ہوتا ہے، اور ہر روٹ کے کلومیٹر۔ Pricing rules میں پیٹرول اور ڈیزل کی قیمت فی لیٹر لکھیں۔ تینوں چیزیں ہوں تو ہر دن کا فیول کلومیٹر × قیمت ÷ کلومیٹر فی لیٹر سے نکلتا ہے اور اوپر والے روپے تک گول ہوتا ہے۔ قیمت خالی ہو تو پرانا روزانہ فیول ہی چلتا ہے۔ جیپ کا دن اور Other گاڑی وہی فیول رکھتی ہیں جو آپ نے لکھا۔ فیول بدلنے کا اختیار صرف Owner اور Manager کو ہے۔
 
 ## Where a price comes from
 
