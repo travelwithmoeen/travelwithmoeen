@@ -47,6 +47,8 @@ export type PricingRules = {
   lapInfantFare: number;
   seatInfantFare: number;
   peoplePerRoom: number;
+  // T-70 (BR-133): a day over this many hours shows Long day.
+  comfortHours: number;
 };
 export type MealRate = { id: number; grade: string; dinner: number; lunch: number };
 

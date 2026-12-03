@@ -5,6 +5,7 @@ import { useState, useTransition } from "react";
 import type { SavedBy } from "@/components/office/activity";
 import { RepeatItem, useKeyedList } from "@/components/office/content/Repeat";
 import { Alert } from "@/components/office/ui/Alert";
+import { Badge } from "@/components/office/ui/Badge";
 import { Button } from "@/components/office/ui/Button";
 import { Card } from "@/components/office/ui/Card";
 import { Drawer } from "@/components/office/ui/Drawer";
@@ -12,7 +13,7 @@ import { Field, helpId } from "@/components/office/ui/Field";
 import { Icon } from "@/components/office/ui/Icon";
 import { Table } from "@/components/office/ui/Table";
 import { postOfficeForm } from "@/lib/http/office-client";
-import { DAY_PLAN_LIMITS, DAY_PLAN_PART_LABELS, DAY_PLAN_PARTS, type DayPlanPart, type DayPlanRow, type DayPlanSection } from "@/lib/package";
+import { DAY_PLAN_LIMITS, DAY_PLAN_PART_LABELS, DAY_PLAN_PARTS, dayFlags, dayHours, hoursText, STOP_LIMITS, type DayPlanPart, type DayPlanRow, type DayPlanSection, type DayPlanStop } from "@/lib/package";
 
 const PATH = "/api/office/day-plans";
 
@@ -27,7 +28,7 @@ const PART_HELP: Record<DayPlanPart, string> = {
 type Notice = { tone: "success" | "danger"; text: string } | null;
 
 // The drawer edits a new day in a part (null id) or a stored day.
-type Editing = { id: number | null; part: DayPlanPart; title: string; overnight: string; pricePlace: string; sections: DayPlanSection[] } | null;
+type Editing = { id: number | null; part: DayPlanPart; title: string; overnight: string; pricePlace: string; driveHours: string; sections: DayPlanSection[] } | null;
 
 type HotelNamesLine = { grade: string; names: string; savedBy?: SavedBy };
 
@@ -39,15 +40,19 @@ type DayPlansPanelProps = {
   daySavedBy: Record<number, string>;
   // T-59: the options that swap to a day, by day id.
   swapOptions: Record<number, string[]>;
+  // T-70 (BR-133): a day over this many hours shows Long day.
+  comfortHours: number;
 };
 
 // T-58 (BR-105, BR-111, BR-116). Every save goes to POST /api/office/day-plans, which checks the rates
 // permission, the place, and every field again.
-export function DayPlansPanel({ places, place, days, hotelNames, daySavedBy, swapOptions }: DayPlansPanelProps) {
+export function DayPlansPanel({ places, place, days, hotelNames, daySavedBy, swapOptions, comfortHours }: DayPlansPanelProps) {
   const router = useRouter();
   const [editing, setEditing] = useState<Editing>(null);
   const [error, setError] = useState("");
   const [deleting, setDeleting] = useState<number | null>(null);
+  // T-70: the day whose stops are open in the drawer.
+  const [stopsOf, setStopsOf] = useState<number | null>(null);
   const [notice, setNotice] = useState<Notice>(null);
   const [pending, start] = useTransition();
 
@@ -168,7 +173,7 @@ export function DayPlansPanel({ places, place, days, hotelNames, daySavedBy, swa
                 size="sm"
                 icon="plus"
                 disabled={pending || partDays.length >= DAY_PLAN_LIMITS.daysPerPart}
-                onClick={() => openDay({ id: null, part, title: "", overnight: "", pricePlace: "", sections: [] })}
+                onClick={() => openDay({ id: null, part, title: "", overnight: "", pricePlace: "", driveHours: "0", sections: [] })}
               >
                 Add day<span className="sr-only"> to {label.toLowerCase()}</span>
               </Button>
@@ -182,6 +187,7 @@ export function DayPlansPanel({ places, place, days, hotelNames, daySavedBy, swa
                   <tr>
                     <th scope="col">Day</th>
                     <th scope="col">Overnight</th>
+                    <th scope="col">Hours</th>
                     <th scope="col">Paragraphs</th>
                     <th scope="col" className="r">
                       <span className="sr-only">Actions</span>
@@ -209,6 +215,9 @@ export function DayPlansPanel({ places, place, days, hotelNames, daySavedBy, swa
                             <small className="cell-sub">Priced as {day.pricePlace ?? "the quote's place"}</small>
                           </span>
                         </td>
+                        <td data-label="Hours">
+                          <DayHours day={day} comfortHours={comfortHours} />
+                        </td>
                         <td data-label="Paragraphs">{day.sections.length ? day.sections.map((section) => section.label).join(", ") : <span className="muted">None</span>}</td>
                         <td data-label="Actions" className="day-tools">
                           <div className="row-tools">
@@ -233,12 +242,15 @@ export function DayPlansPanel({ places, place, days, hotelNames, daySavedBy, swa
                                 <Button size="sm" variant="ghost" iconOnly icon="arrowDown" disabled={pending || index === partDays.length - 1} onClick={() => move(day, "down")}>
                                   <span className="sr-only">Move {name} down</span>
                                 </Button>
+                                <Button size="sm" variant="ghost" icon="pin" disabled={pending} onClick={() => setStopsOf(day.id)}>
+                                  Stops<span className="sr-only"> {name}</span>
+                                </Button>
                                 <Button
                                   size="sm"
                                   variant="ghost"
                                   icon="edit"
                                   disabled={pending}
-                                  onClick={() => openDay({ id: day.id, part, title: day.title, overnight: day.overnight, pricePlace: day.pricePlace ?? "", sections: day.sections })}
+                                  onClick={() => openDay({ id: day.id, part, title: day.title, overnight: day.overnight, pricePlace: day.pricePlace ?? "", driveHours: String(day.driveHours), sections: day.sections })}
                                 >
                                   Edit<span className="sr-only"> {name}</span>
                                 </Button>
@@ -299,6 +311,8 @@ export function DayPlansPanel({ places, place, days, hotelNames, daySavedBy, swa
         </div>
       </Card>
 
+      <StopsDrawer day={days.find((day) => day.id === stopsOf) ?? null} comfortHours={comfortHours} place={place} pending={pending} post={post} onClose={() => setStopsOf(null)} />
+
       <Drawer
         open={editing !== null}
         title={editing ? (editing.id === null ? `Add a day to ${DAY_PLAN_PART_LABELS[editing.part].toLowerCase()}` : `Edit ${editing.title}`) : ""}
@@ -348,6 +362,9 @@ function DayForm({ editing, places, error, pending, onSubmit, onCancel }: DayFor
               ))}
             </select>
           </Field>
+          <Field id="day-drive-hours" label="Drive hours" help={`The hours of driving that day, from 0 to ${STOP_LIMITS.maxHours}, in half hours, such as 3 or 4.5.`}>
+            <input className="input" id="day-drive-hours" name="driveHours" inputMode="decimal" defaultValue={editing.driveHours} required autoComplete="off" aria-describedby={helpId("day-drive-hours")} />
+          </Field>
           <div className="repeat">
             {sections.items.map((section, index) => (
               <RepeatItem key={section.key} label="Paragraph" index={index} count={sections.items.length} onMove={(step) => sections.move(section.key, step)} onRemove={() => sections.remove(section.key)}>
@@ -394,5 +411,196 @@ function DayForm({ editing, places, error, pending, onSubmit, onCancel }: DayFor
         </Button>
       </div>
     </form>
+  );
+}
+
+// T-70 (BR-132, BR-133): a day's total and its badges. The total, Long day, and Rushed day come from
+// dayHours and dayFlags, the same ones the Package tab and the document use.
+function DayHours({ day, comfortHours }: { day: DayPlanRow; comfortHours: number }) {
+  const total = dayHours(day);
+  const flags = dayFlags(day, comfortHours);
+  if (total === 0 && day.stops.length === 0) return <span className="muted">Not set</span>;
+  return (
+    <span>
+      <b>{hoursText(total)}</b>
+      <small className="cell-sub">
+        {hoursText(day.driveHours)} driving, {day.stops.length} {day.stops.length === 1 ? "stop" : "stops"}
+      </small>
+      {flags.long || flags.rushed ? (
+        <span className="badge-row">
+          {flags.long ? <Badge tone="warning">Long day</Badge> : null}
+          {flags.rushed ? <Badge tone="warning">Rushed day</Badge> : null}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+type PostStop = (form: FormData, label: string, onDone: () => void, onError: (text: string) => void) => void;
+type StopEditing = { id: number | null; name: string; hours: string; extra: boolean } | null;
+
+// T-70: the stops of one day. Each add, change, delete, and move is its own save, with its own
+// activity row. The server checks the name, the hours, and the 12 stop limit again.
+function StopsDrawer({ day, comfortHours, place, pending, post, onClose }: { day: DayPlanRow | null; comfortHours: number; place: string; pending: boolean; post: PostStop; onClose: () => void }) {
+  const [editing, setEditing] = useState<StopEditing>(null);
+  const [deleting, setDeleting] = useState<number | null>(null);
+  const [error, setError] = useState("");
+
+  const send = (form: FormData, label: string, onDone: () => void) => {
+    setError("");
+    post(form, label, onDone, setError);
+  };
+
+  const close = () => {
+    if (pending) return;
+    setEditing(null);
+    setDeleting(null);
+    setError("");
+    onClose();
+  };
+
+  const move = (stop: DayPlanStop, direction: "up" | "down") => {
+    const form = new FormData();
+    form.set("action", "stop_move");
+    form.set("id", String(stop.id));
+    form.set("direction", direction);
+    send(form, "Moving stop", () => undefined);
+  };
+
+  const remove = (stop: DayPlanStop) => {
+    const form = new FormData();
+    form.set("action", "stop_delete");
+    form.set("id", String(stop.id));
+    send(form, "Deleting stop", () => setDeleting(null));
+  };
+
+  const save = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!day) return;
+    const form = new FormData(event.currentTarget);
+    if (editing?.id == null) {
+      form.set("action", "stop_add");
+      form.set("dayId", String(day.id));
+    } else {
+      form.set("action", "stop_update");
+      form.set("id", String(editing.id));
+    }
+    send(form, editing?.id == null ? "Adding stop" : "Saving stop", () => setEditing(null));
+  };
+
+  const flags = day ? dayFlags(day, comfortHours) : null;
+  const form = editing ?? { id: null, name: "", hours: "1", extra: false };
+  return (
+    <Drawer
+      open={day !== null}
+      title={day ? `Stops: ${day.title}` : ""}
+      description={place}
+      badge={
+        day && flags ? (
+          <>
+            {flags.long ? <Badge tone="warning">Long day</Badge> : null}
+            {flags.rushed ? <Badge tone="warning">Rushed day</Badge> : null}
+          </>
+        ) : null
+      }
+      onClose={close}
+    >
+      {day ? (
+        <div className="stack">
+          {error ? (
+            <Alert tone="danger" title="Not saved" role="alert">
+              {error}
+            </Alert>
+          ) : null}
+          <p>
+            <b>Day total: {hoursText(dayHours(day))}</b>
+            <br />
+            <span className="muted">
+              {hoursText(day.driveHours)} driving, and {hoursText(dayHours(day) - day.driveHours)} at the stops. A day over {hoursText(comfortHours)} shows Long day, and a day with an extra stop shows Rushed day.
+            </span>
+          </p>
+          {day.stops.length === 0 ? (
+            <p className="muted">No stops yet.</p>
+          ) : (
+            <ol className="stop-list">
+              {day.stops.map((stop, index) => {
+                const label = `stop ${index + 1}, ${stop.name}`;
+                return (
+                  <li key={stop.id}>
+                    <span>
+                      <b>{stop.name}</b>
+                      <small className="cell-sub">
+                        {hoursText(stop.hours)}
+                        {stop.extra ? " · Extra stop" : ""}
+                      </small>
+                    </span>
+                    {deleting === stop.id ? (
+                      <div className="alert a-danger" role="alertdialog" aria-label={`Delete ${label}?`}>
+                        <Icon name="alert" />
+                        <div className="confirm-row">
+                          <b>Delete {stop.name}?</b>
+                          <Button variant="danger" size="sm" busy={pending} disabled={pending} onClick={() => remove(stop)}>
+                            Delete stop
+                          </Button>
+                          <Button variant="ghost" size="sm" disabled={pending} onClick={() => setDeleting(null)}>
+                            Cancel
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <span className="row-tools">
+                        <Button size="sm" variant="ghost" iconOnly icon="arrowUp" disabled={pending || index === 0} onClick={() => move(stop, "up")}>
+                          <span className="sr-only">Move {label} up</span>
+                        </Button>
+                        <Button size="sm" variant="ghost" iconOnly icon="arrowDown" disabled={pending || index === day.stops.length - 1} onClick={() => move(stop, "down")}>
+                          <span className="sr-only">Move {label} down</span>
+                        </Button>
+                        <Button size="sm" variant="ghost" icon="edit" disabled={pending} onClick={() => setEditing({ id: stop.id, name: stop.name, hours: String(stop.hours), extra: stop.extra })}>
+                          Edit<span className="sr-only"> {label}</span>
+                        </Button>
+                        <Button size="sm" variant="ghost" icon="trash" disabled={pending} onClick={() => setDeleting(stop.id)}>
+                          Delete<span className="sr-only"> {label}</span>
+                        </Button>
+                      </span>
+                    )}
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+          <form className="stack" key={form.id ?? `new-${day.stops.length}`} onSubmit={save} aria-busy={pending || undefined}>
+            <fieldset className="form-lock" disabled={pending}>
+              <div className="stack">
+                <b>{form.id === null ? "Add a stop" : "Change the stop"}</b>
+                <Field id="stop-name" label="Name" help={`Up to ${STOP_LIMITS.name} characters, such as Shangrila.`}>
+                  <input className="input" id="stop-name" name="name" defaultValue={form.name} maxLength={STOP_LIMITS.name} required autoComplete="off" aria-describedby={helpId("stop-name")} />
+                </Field>
+                <Field id="stop-hours" label="Hours at the stop" help={`From 0 to ${STOP_LIMITS.maxHours}, in half hours, such as 1.5.`}>
+                  <input className="input" id="stop-hours" name="hours" inputMode="decimal" defaultValue={form.hours} required autoComplete="off" aria-describedby={helpId("stop-hours")} />
+                </Field>
+                <label className="check">
+                  <input type="checkbox" name="extra" defaultChecked={form.extra} />
+                  <span>
+                    Extra stop
+                    <small>An extra stop makes the day Rushed. The package document does not show it.</small>
+                  </span>
+                </label>
+              </div>
+            </fieldset>
+            <div className="row-tools">
+              {editing ? (
+                <Button variant="ghost" disabled={pending} onClick={() => setEditing(null)}>
+                  Cancel
+                </Button>
+              ) : null}
+              <Button variant="primary" type="submit" disabled={pending || (form.id === null && day.stops.length >= STOP_LIMITS.stops)} busy={pending}>
+                {form.id === null ? "Add stop" : "Save stop"}
+              </Button>
+            </div>
+            {form.id === null && day.stops.length >= STOP_LIMITS.stops ? <p className="help">A day can have up to {STOP_LIMITS.stops} stops.</p> : null}
+          </form>
+        </div>
+      ) : null}
+    </Drawer>
   );
 }

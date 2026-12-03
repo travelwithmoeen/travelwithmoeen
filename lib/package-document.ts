@@ -1,5 +1,5 @@
 import type { PackageDocument } from "@/lib/office/quote-package";
-import type { PackageSection, SectionRow } from "@/lib/package";
+import { dayHours, hoursText, type PackageSection, type SectionRow } from "@/lib/package";
 
 // T-61 (design section 15): the package document as one HTML page with inline styles, in the order
 // of the sample package: header, At a Glance, Day-by-Day, Package Category & Pricing, Services, the
@@ -59,6 +59,10 @@ function glanceCell(label: string, value: string, note: string | null = null) {
 <div style="font-weight:bold;margin-top:4px;">${escapeHtml(value)}</div>${note ? `<div style="color:${MUTED};margin-top:2px;">(${escapeHtml(note)})</div>` : ""}</td>`;
 }
 
+function capital(text: string) {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 function dayRows(doc: PackageDocument) {
   return doc.days
     .map((day, index) => {
@@ -72,12 +76,20 @@ function dayRows(doc: PackageDocument) {
             `<p style="margin:0 0 8px;"><b style="color:${NAVY};text-transform:uppercase;">${escapeHtml(section.label)}</b>&nbsp; ${escapeHtml(section.text).replace(/\n/g, "<br>")}</p>`,
         )
         .join("");
+      // T-70 (BR-134): the stops with their hours, and the day total. A day with no stops shows neither line.
+      // A stop with 0 hours shows its name only, and the Extra mark is never shown.
+      const stops =
+        day.stops.length === 0
+          ? ""
+          : `<p style="margin:0 0 8px;"><b style="color:${NAVY};text-transform:uppercase;">Stops</b>&nbsp; ${day.stops
+              .map((stop) => escapeHtml(stop.hours === 0 ? stop.name : `${stop.name}, ${hoursText(stop.hours, true)}`))
+              .join(" · ")}</p><p style="margin:0 0 8px;color:${MUTED};">${escapeHtml(capital(hoursText(dayHours(day), true)))}</p>`;
       return `<tr style="page-break-inside:avoid;">
 <td style="width:26%;background:${PALE};border:1px solid ${LINE};padding:12px 14px;vertical-align:top;">
 <div style="${SERIF}color:${NAVY};font-size:18px;font-weight:bold;">DAY ${two(day.day)}</div>
 <div style="font-weight:bold;margin-top:4px;">${escapeHtml(day.title)}</div>
 <div style="color:${MUTED};margin-top:4px;">${overnight}</div></td>
-<td style="background:${shade};border:1px solid ${LINE};padding:12px 14px;vertical-align:top;">${sections}</td></tr>`;
+<td style="background:${shade};border:1px solid ${LINE};padding:12px 14px;vertical-align:top;">${sections}${stops}</td></tr>`;
     })
     .join("");
 }
