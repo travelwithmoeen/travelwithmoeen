@@ -574,7 +574,7 @@ One additive migration, after T-69's `0010`. T-70 adds it whole.
 | Table | Columns |
 |---|---|
 | `day_plan_stops` | `id` serial, `day_plan_id` integer, references `day_plans` on delete cascade, `position` integer, `name` text, `hours` numeric(3,1), 0 to 16 in steps of 0.5, `extra` boolean default false. |
-| `day_plans` | adds `drive_hours` numeric(3,1) not null default 0. |
+| `day_plans` | adds `drive_hours` numeric(3,1) not null default 0. T-71 adds the check `day_plans_drive_hours_check`, 0 to 16 in half hours, in `drizzle/0011_phase2_drive_hours_check.sql`. |
 | `pricing_rules` | adds `comfort_hours` numeric(3,1) not null default 8. |
 | `tours` | adds `style` text, null or one of `Comfort`, `Luxury`, `Adventure`, and `Exploration`, with a check. |
 | `quote_packages` | adds `style` text, with the same values and check. |
@@ -596,6 +596,7 @@ Add `day_plan_stops` and `place_air_fares` to `BACKUP_TABLES` before `activity`.
 
 ### Trip styles
 
+- The style is the `style` field of the tour save (`POST /api/office/tours` and `/create`) and of the package save (`POST /api/office/quotes/[id]/package`). A save that does not send it keeps the stored one, a blank is None, and a value that is not one of the four returns 400. The tour save already needs `content.edit`, so a Manager gets 403. The words come from `TRIP_STYLES`, `styleLabel`, and `comfortWarnings` in `lib/package.ts`, and the warning reads each day's total and Long day mark from `dayHours` and `dayFlags`.
 - The tour editor gets a Trip style select with None and the four styles. The public `TourCard` and the tour page show "Style: Adventure" as a small label in the site's existing badge style, apart from the grade badges `TourCard` already shows. `/tours` gets a style filter next to its other filters, read from the address as `?style=Comfort`, so a filtered list can be shared. The public look is otherwise unchanged.
 - The Package tab gets the same select. With Comfort, each day over `comfort_hours` is named, such as "Day 3 is about 10 hours, over the 8 hour comfort limit."
 

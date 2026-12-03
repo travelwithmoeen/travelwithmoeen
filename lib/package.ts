@@ -47,6 +47,28 @@ export function hoursText(hours: number, about = false) {
   return about ? `about ${words}` : words;
 }
 
+// T-71 (BR-135): a tour or a package carries one trip style, or none. The label reads "Style: Comfort", so it is
+// not taken for a hotel grade. The same words are used on the tour card, the tour page, the Package tab, and the
+// package document.
+export const TRIP_STYLES = ["Comfort", "Luxury", "Adventure", "Exploration"] as const;
+export type TripStyle = (typeof TRIP_STYLES)[number];
+
+export function isTripStyle(value: unknown): value is TripStyle {
+  return typeof value === "string" && (TRIP_STYLES as readonly string[]).includes(value);
+}
+
+export function styleLabel(style: TripStyle) {
+  return `Style: ${style}`;
+}
+
+// T-71 (BR-135): with the Comfort style, each day over the comfort limit is named, such as "Day 3 is about 10 hours,
+// over the 8 hour comfort limit." The days come from dayHours and dayFlags (T-70), so there is no second hours rule.
+// Other styles, and no style, have no warning. The style never changes a price.
+export function comfortWarnings(style: TripStyle | null, days: { day: number; hours: number; long: boolean }[], comfortHours: number) {
+  if (style !== "Comfort") return [];
+  return days.filter((day) => day.long).map((day) => `Day ${day.day} is ${hoursText(day.hours, true)}, over the ${comfortHours} hour comfort limit.`);
+}
+
 // T-70 (BR-132): a day's total is its drive hours plus the hours at every stop. A day with neither
 // stops nor drive hours has none to show.
 export function dayHours(day: { driveHours: number; stops: { hours: number }[] }) {
