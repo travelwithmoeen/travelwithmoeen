@@ -22,6 +22,8 @@ export const ACTIVITY_AREA_OF_KIND = {
   margin: "rates",
   pricing_rule: "rates",
   meal_rate: "rates",
+  // T-73 (BR-150): a season plan added, saved, or deleted.
+  season_plan: "rates",
   quote: "rates",
   // T-58 (BR-116): a day plan added, changed, moved, or deleted, and a hotel-names line saved.
   day_plan: "rates",

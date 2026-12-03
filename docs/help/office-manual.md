@@ -4,6 +4,15 @@
 
 ## What's new
 
+### 4 December 2026
+
+- New: the **Seasons** tab under **Rates and quotes**. A season has a name, a first day, a last day, and a profit margin. It starts with Blossom, Summer, Autumn and Winter, with no margin. See **Seasons**.
+- New: a quote can have a **Travel date**. The office quote screen and the guest calculator on the website both have it, and it is optional. See **Travel date and the profit margin**.
+- New: the margin of a quote is now chosen in this order: the margin you type on the quote screen, then the margin of the season of the travel date, then the saved margin. A season with no margin, a date in no season and a quote with no date all use the saved margin.
+- New: a saved quote keeps its travel date and the name of its season.
+- New: every saved quote gets its own code, such as TWM-ABC234.
+- Quotes with no travel date, and quotes whose season has no margin, are priced exactly as before.
+
 ### 3 December 2026
 
 - New: each day in **Day plans** now has **Drive hours** and a list of **Stops**. See **Day plans** under **Setting up packages**.
@@ -189,7 +198,7 @@ Then fill in the rest. The office shows only the parts your hotel choice needs.
 2. **Party.** Type the number of **Adults**, **Children** (age 2 to 11), **Lap infants** and **Infants with a seat**. The office counts the **Rooms** and **Vehicles** for you, and shows **Auto**. You can type your own number. To go back, click **Back to auto counts**.
 3. **Vehicle.** Choose the vehicle. If you need a mix of vehicles that is not in the list, choose **Other, typed below**.
 4. **Stay and services.** Choose the **Hotel grade**. Then turn on what the trip includes: **Air tickets** (air trips only), **Tour guide**, **Dinner**, **Lunch**. You see the rate next to each one.
-5. **Profit margin.** It starts at the saved margin, 20 percent. You can change it for this quote only, with the box or the slider. Guests on the website always get the saved margin.
+5. **Profit margin.** It starts at the saved margin, 20 percent. If you choose a **Travel date**, it starts at the margin of that date's season. You can change it for this quote only, with the box or the slider. Guests on the website get the season's margin for their travel date, or the saved margin.
 6. **Changes and extras.** Use these only when you need them. They are listed below.
 
 Under **With hotel** you can choose **Nights**:
@@ -211,6 +220,16 @@ A quote is refused when it has nothing to price: **Hotel only** needs at least o
 *The quote screen. Hotel and Route are on the left. This quote is on the right, with the price for each hotel choice. Save quote is at the bottom.*
 
 > **اردو نوٹ:** New quote کھولیں۔ پہلے ہوٹل کا انتخاب کریں: With hotel (ہوٹل اور سفر)، No hotel (صرف سفر، ہوٹل اور کھانا نہیں) یا Hotel only (صرف ہوٹل کی راتیں)۔ پھر شہر، جگہ، دن، مسافر، گاڑی اور ہوٹل کی کیٹیگری چنیں۔ کمرے اور گاڑیاں خود گنی جاتی ہیں۔ دائیں طرف قیمت فوراً بدلتی ہے، اور تینوں انتخاب کی قیمت بھی نظر آتی ہے۔ Change per night سے ہر رات کا ہوٹل یا ریٹ بدل سکتے ہیں۔
+
+### Travel date and the profit margin
+
+On the quote screen, **Stay and services** has an optional **Travel date**. When you choose a date, the **Profit margin** box moves to the margin of the season that date falls in. The season's name shows under the date and in **This quote**. If the date is in no season, or the season has no margin of its own, the box shows the saved margin. You can then type another margin, and the one you type is used. You can choose a date in the past.
+
+On the website, the guest calculator has **Travel date (optional)**. A guest sees one total, priced with the season's margin. A guest cannot choose a day before today or a date more than 3 years away. A date that does not exist, such as 30 February, is refused.
+
+A saved quote keeps its travel date and the name of its season.
+
+> **اردو نوٹ:** کوٹ اسکرین پر Travel date (اختیاری) چنیں تو منافع کا خانہ اسی تاریخ کے سیزن کے منافع پر آ جاتا ہے۔ اگر تاریخ کسی سیزن میں نہیں، یا سیزن کا اپنا منافع نہیں، تو محفوظ شدہ منافع آتا ہے۔ آپ اس کے بعد اپنا منافع لکھ سکتے ہیں، اور وہی استعمال ہوتا ہے۔ مہمان ایک ہی کل رقم دیکھتا ہے۔ محفوظ کوٹ اپنی تاریخ اور سیزن کا نام یاد رکھتی ہے۔
 
 ## Saving a quote
 
@@ -333,6 +352,7 @@ The tabs under **Rates and quotes** hold the numbers for every quote. When you s
 | Air extras | Islamabad ticket, welcome pack, entry, infant extra, sticker | The air ticket line and the air extra lines |
 | Start cities | For each city: **Road trips** and **Air trips** switches, the air extra, and the long-route extra (after how many days, and how much per vehicle per day) | Which cities a trip can start from, tickets from that city, and long road trips from Lahore |
 | Profit margin | The saved margin, as a whole percent | Every guest quote, and the first margin on an office quote |
+| Seasons | For each season: the name, the first and last day, and a margin or none | The margin of a quote that has a travel date. See Seasons. |
 | Pricing rules | Tour guide per day, arrival breakfast, child and infant air fares, people per room, the comfort limit in hours, and Dinner and Lunch rates for each grade | The guide, breakfast, meal and ticket lines, the number of rooms, and which days show **Long day** |
 | Day plans, Package options, Fixed sections | The text of the package | The package document (see Setting up packages) |
 
@@ -345,6 +365,23 @@ Only the Owner can delete a price row. It is better to turn a hotel or vehicle r
 *The Hotels tab. It shows the twin and 3-share rates for each place, start city and grade, the hotel name, and the Offered switch.*
 
 > **اردو نوٹ:** Rates and quotes کے ہر ٹیب میں کوٹ کا ایک حصہ ہے: ہوٹل، گاڑی، جیپ، ائیر ٹکٹ، شہر، منافع اور باقی اصول۔ ریٹ بدلنے سے نئی کوٹس فوراً بدل جاتی ہیں، محفوظ کوٹس نہیں۔ ڈیلیٹ کرنے کی بجائے ریٹ بند (off) کرنا بہتر ہے۔
+
+### Seasons
+
+The **Seasons** tab lists the seasons. Each has a **Season** name of 1 to 40 characters, a first day and a last day, and a **Margin, percent**. A season can run across the new year, such as Winter, 1 December to 30 March. The office starts with:
+
+| Season | From | To | Margin |
+|---|---|---|---|
+| Blossom | 1 April | 30 April | none |
+| Summer | 1 May | 30 September | none |
+| Autumn | 10 October | 30 November | none |
+| Winter | 1 December | 30 March | none |
+
+Leave **Margin** blank for a season with no margin of its own. Then its quotes use the saved margin. Click **Save** on a row to save it. Type a new row under **Add a season** and click **Add season**. **Delete** removes a season. Only the Owner and the Manager can change seasons.
+
+The office refuses a season that shares a day with another season, a day that does not exist (29 February, 31 April), a name that is empty or longer than 40 characters, and a margin that is not a whole number from 0 to 100. The April dates are for Moeen to confirm, and you can change them here.
+
+> **اردو نوٹ:** Seasons ٹیب میں ہر سیزن کا نام، پہلا دن، آخری دن اور منافع ہوتا ہے۔ منافع خالی چھوڑیں تو اس سیزن کی کوٹس محفوظ شدہ منافع استعمال کرتی ہیں۔ دو سیزن کا کوئی دن ایک جیسا نہیں ہو سکتا۔ 29 فروری اور 31 اپریل جیسے دن نہیں چلتے۔ سیزن بدلنے کا اختیار صرف Owner اور Manager کو ہے۔
 
 ## Where a price comes from
 

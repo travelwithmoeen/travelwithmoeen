@@ -2,6 +2,8 @@ import { readFileSync } from "fs";
 import { getTableColumns, sql } from "drizzle-orm";
 import { db } from "../lib/db";
 import { STARTING_ROLES } from "../lib/auth/permissions";
+import { newQuoteCode } from "../lib/quote-code";
+import { STARTING_SEASONS } from "../lib/seasons";
 import { BACKUP_FORMAT, BACKUP_TABLES, type BackupFile } from "../lib/office/backup";
 
 const CHUNK = 100;
@@ -47,6 +49,30 @@ function withRoles(backup: BackupFile): BackupFile {
   return { ...backup, tables: { ...backup.tables, roles: roleRows, role_permissions: permissionRows, users } };
 }
 
+// T-73: a backup made before T-73 has no season plans, and its quotes have no code. It gets the four starting
+// seasons with no margin, so every quote total stays as it was, and each quote without a code gets a new one
+// from lib/quote-code.ts, never one that another quote has.
+function withSeasonsAndCodes(backup: BackupFile): BackupFile {
+  const tables = { ...backup.tables };
+  if (!tables.season_plans) {
+    tables.season_plans = STARTING_SEASONS.map((season, index) => ({ id: index + 1, ...season }));
+    console.log("This backup was made before T-73. It gets the four starting seasons, with no margin.");
+  }
+  const rows = tables.quotes ?? [];
+  const taken = new Set(rows.flatMap((row) => (typeof row.code === "string" ? [row.code] : [])));
+  let coded = 0;
+  tables.quotes = rows.map((row) => {
+    if (typeof row.code === "string") return row;
+    let code = newQuoteCode();
+    while (taken.has(code)) code = newQuoteCode();
+    taken.add(code);
+    coded += 1;
+    return { ...row, code };
+  });
+  if (coded > 0) console.log(`${coded} quotes had no code. Each gets one.`);
+  return { ...backup, tables };
+}
+
 async function main() {
   const [file, flag] = process.argv.slice(2);
   if (!file || flag !== "--yes") usage();
@@ -55,7 +81,7 @@ async function main() {
   if (read.format !== BACKUP_FORMAT) {
     throw new Error(`${file} is not a ${BACKUP_FORMAT} file.`);
   }
-  const backup = withRoles(read);
+  const backup = withSeasonsAndCodes(withRoles(read));
   const target = new URL(process.env.DATABASE_URL ?? "");
   console.log(`Restoring ${file} (taken ${backup.createdAt}) into ${target.hostname}${target.pathname}`);
 

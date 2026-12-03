@@ -49,6 +49,7 @@ import {
 import type { Tour } from "@/data/tours";
 import { apiPath } from "@/lib/http/api-path";
 import { HOTEL_CHOICE_LABELS, HOTEL_CHOICES, type HotelChoice } from "@/lib/quote";
+import { pakistanToday } from "@/lib/seasons";
 import { TourCard } from "@/components/TourCard";
 import { cn } from "@/lib/utils";
 
@@ -74,6 +75,8 @@ export function PackageCalculator({ tours }: { tours: Tour[] }) {
   const [nights, setNights] = useState<number>(1);
   const withHotel = hotelChoice !== "none";
   const transport = hotelChoice !== "only";
+  // T-73 (BR-140): the travel date, optional. The quote uses the margin of its season.
+  const [travelDate, setTravelDate] = useState<string>("");
   const [transportMode, setTransportMode] = useState<TransportMode>("By Road");
   const [departure, setDeparture] = useState<string>("Islamabad");
   const [selectedDestination, setSelectedDestination] = useState<string>("");
@@ -242,6 +245,7 @@ export function PackageCalculator({ tours }: { tours: Tour[] }) {
             : undefined,
           guide: transport && (selectedAddOns.includes("guide") || guideRequired),
           meals: withHotel && (selectedAddOns.includes("meal") || selectedAddOns.includes("meals")),
+          ...(travelDate ? { travelDate } : {}),
         }),
       })
         .then((response) => response.json())
@@ -275,6 +279,7 @@ export function PackageCalculator({ tours }: { tours: Tour[] }) {
     guideRequired,
     roomType,
     totalSeatsNeeded,
+    travelDate,
   ]);
 
   const matchingTours = useMemo(() => {
@@ -835,6 +840,26 @@ Please confirm availability and provide more details.`;
                     </div>
                   </div>
                   )}
+
+                  {/* T-73 (BR-140): the travel date, optional */}
+                  <div className="mt-6">
+                    <label htmlFor="pc-travel-date" className="mb-3 block text-xs font-semibold uppercase tracking-wide text-navy">
+                      <Calendar className="mr-1 inline h-3.5 w-3.5" /> Travel date (optional)
+                    </label>
+                    <Input
+                      id="pc-travel-date"
+                      type="date"
+                      min={pakistanToday()}
+                      value={travelDate}
+                      onChange={(e) => setTravelDate(e.target.value)}
+                      className="h-11 max-w-xs"
+                    />
+                    {quote && !quote.ok && quote.error?.includes("travel date") ? (
+                      <p className="mt-1.5 text-xs text-destructive" role="alert">
+                        {quote.error}
+                      </p>
+                    ) : null}
+                  </div>
 
                   {/* Add-ons */}
                   <div className="mt-6">

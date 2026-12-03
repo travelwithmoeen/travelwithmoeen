@@ -1,3 +1,5 @@
+import { seasonFor, type SeasonPlan } from "@/lib/seasons";
+
 export const GUEST_GRADES = ["Deluxe", "Executive", "Luxury", "Ultra Luxury"] as const;
 export type GuestGrade = (typeof GUEST_GRADES)[number];
 export type HotelGrade = GuestGrade | "Premier";
@@ -129,6 +131,8 @@ export type RateCatalog = {
   startCities: StartCityRow[];
   jeeps: JeepLineRow[];
   seasonPercent: MarginPercent;
+  // T-73 (BR-139): the season plans, read for the travel date. Left out, or empty, no date has a season.
+  seasonPlans?: SeasonPlan[];
   // Null until the pricing rules are stored (drizzle/0004_pricing_rules.sql).
   rules: PricingRules | null;
   meals: MealRateRow[];
@@ -169,7 +173,11 @@ export type QuoteInput = {
   lunch?: boolean;
   // BR-89: the air tickets, on unless the office turns them off. A guest quote always has them.
   tickets?: boolean;
+  // BR-140, BR-22: the margin an Owner or a Manager sent. Without it, the margin of the season of the travel
+  // date, T-73, and without that, the saved margin in BR-22.
   seasonPercent?: MarginPercent;
+  // T-73 (BR-140): the travel date, YYYY-MM-DD, already checked by readTravelDate.
+  travelDate?: string;
   nightEdits?: NightEdit[];
   // T-61 (BR-112): the priced-as place of each night, night 1 first, from a package's day plans. A
   // blank place, a missing night, or a place with no offered rate row for this trip uses the quote's
@@ -198,6 +206,8 @@ export type QuoteSuccess = {
   profit: number;
   total: number;
   seasonPercent: MarginPercent;
+  // T-73 (BR-140): the season the travel date fell in, or null for no date or no season.
+  seasonName: string | null;
   nights: NightLine[];
   days: DayLine[];
   lines: QuoteLine[];
@@ -634,7 +644,10 @@ export function buildQuote(input: QuoteInput, catalog: RateCatalog): QuoteResult
   }
 
   const subtotal = lines.reduce((sum, line) => sum + line.amount, 0);
-  const margin = input.seasonPercent ?? catalog.seasonPercent;
+  // T-73 (BR-140): the margin a staff member sent, then the margin of the season of the travel date, then the
+  // saved margin in BR-22. A season with no margin of its own, a date in no season, and no date use BR-22.
+  const season = seasonFor(input.travelDate, catalog.seasonPlans ?? []);
+  const margin = input.seasonPercent ?? season?.margin ?? catalog.seasonPercent;
   if (!isMarginPercent(margin)) {
     return { ok: false, error: "The profit margin is a whole number from 0 to 100." };
   }
@@ -663,6 +676,7 @@ export function buildQuote(input: QuoteInput, catalog: RateCatalog): QuoteResult
     profit,
     total: subtotal + profit,
     seasonPercent: margin,
+    seasonName: season?.name ?? null,
     nights,
     days,
     lines,
