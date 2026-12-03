@@ -1,3 +1,4 @@
+import type { TripStyle } from "@/lib/package";
 
 export type TourCategory =
   | "Deluxe" | "Deluxe_higher" | "deluxe_higher" | "Deluxe Higher" | "deluxe_lower"
@@ -27,8 +28,6 @@ export interface TourDay {
   description: string;
   highlights: string[];
 }
-
-import type { TripStyle } from "@/lib/package";
 
 export interface Tour {
   id: string;

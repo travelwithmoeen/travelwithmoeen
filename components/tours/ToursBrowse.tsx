@@ -39,7 +39,9 @@ function ToursContent({ tours }: { tours: Tour[] }) {
   const categoryQuery = searchParams.get("category");
   const transportQuery = searchParams.get("transport");
   const styleQuery = searchParams.get("style");
-  const queryKey = [regionQuery, regionSingle, durationQuery, categoryQuery, transportQuery, styleQuery].join("|");
+  // The style is read on its own, apart from the other filters: choosing a style rewrites the address, and that
+  // must not read the region, duration, category, and transport from the address again.
+  const queryKey = [regionQuery, regionSingle, durationQuery, categoryQuery, transportQuery].join("|");
   const [appliedQuery, setAppliedQuery] = useState<string | null>(null);
   if (queryKey !== appliedQuery) {
     setAppliedQuery(queryKey);
@@ -51,6 +53,10 @@ function ToursContent({ tours }: { tours: Tour[] }) {
     if (durationQuery) setSelectedDuration(durationQuery);
     if (categoryQuery) setSelectedCategories([categoryQuery as TourCategory]);
     if (transportQuery) setSelectedTransport([transportQuery as TransportType]);
+  }
+  const [appliedStyle, setAppliedStyle] = useState<string | null>(null);
+  if (styleQuery !== appliedStyle) {
+    setAppliedStyle(styleQuery);
     // A style that is not one of the four is ignored.
     if (isTripStyle(styleQuery)) setSelectedStyle(styleQuery);
   }
@@ -92,9 +98,13 @@ function ToursContent({ tours }: { tours: Tour[] }) {
     window.history.replaceState(null, "", url);
   };
 
-  // Clear all filters
+  // Clear all filters, and take every filter out of the address too: region, duration, category, transport, and style.
+  // Without that, the address would put them back.
   const handleClearFilters = () => {
-    handleStyleChange("all");
+    setSelectedStyle("all");
+    const url = new URL(window.location.href);
+    for (const name of ["region", "regions", "duration", "category", "transport", "style"]) url.searchParams.delete(name);
+    window.history.replaceState(null, "", url);
     setPriceRange([0, 1000000]);
     setSelectedCategories([]);
     setSelectedRegions([]);
