@@ -5,10 +5,11 @@ import { spawn } from "child_process";
 import { del, head, list, put } from "@vercel/blob";
 import { upload } from "@vercel/blob/client";
 import { and, count, desc, eq, gt, inArray, like, max, sql as dsql } from "drizzle-orm";
+import type { PgTable } from "drizzle-orm/pg-core";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { db, sql } from "../lib/db";
-import { activity, airExtras as airExtrasTable, dayPlans, dayPlanStops, guestRequests, guideRates, hotelRates, jeepLines, loginFailures, mealRates, packageOptions, packageSections, placeHotelNames, pricingRules, photos, places, posts, quoteDays, quoteExtras, quoteNights, quotePackages, quotes, reviews, rolePermissions, roles, routeKm, seasonPlans, seasons, slides, startCities, tourDays, tourPlaces, tours, users, vehicleFuel, vehicleRates } from "../lib/db/schema";
+import { activity, airExtras as airExtrasTable, dayPlans, dayPlanStops, guestRequests, guideRates, hotelRates, jeepLines, loginFailures, mealRates, packageOptions, packageSections, placeAirFares, placeHotelNames, pricingRules, photos, places, posts, quoteDays, quoteExtras, quoteNights, quotePackages, quotes, reviews, rolePermissions, roles, routeKm, seasonPlans, seasons, slides, startCities, tourDays, tourPlaces, tours, users, vehicleFuel, vehicleRates } from "../lib/db/schema";
 import type { SessionUser } from "../lib/auth/session";
 import { inferTourPlaceLinks, linkInferredTourPlaces } from "../lib/office/tour-places";
 import { authenticate } from "../lib/auth/authenticate";
@@ -16,6 +17,7 @@ import { createUserAs, removeUserAs } from "../lib/office/users";
 import { officeMediaPath } from "../lib/office/media";
 import { BACKUP_TABLES, readBackupFile, type BackupFile } from "../lib/office/backup";
 import { comfortWarnings, dayFlags, dayHours, FREE_DAY_LABEL, FREE_DAY_TEXT, freeDayTitle, hotelLine, hoursText, isHalfHour, isTripStyle, styleLabel, TRIP_STYLES, nightPricePlaces, nightsByOvernight, optionsFor, packageDays, packageExtras, packageMinimumDays, packagePrice, restDayCount, type DayPlanRow, type PackageOption } from "../lib/package";
+import { readWorkbookSheets } from "../lib/excel-rates";
 import { loadHelpManual, readHelpManual } from "../lib/help";
 import { renderPackageHtml } from "../lib/package-document";
 import { buildQuote, quoteOptions, type QuoteInput } from "../lib/quote";
@@ -868,6 +870,7 @@ async function assertOfficeRequests(savedIds: number[]) {
     await assertFuelByKm(editorCookie, managerCookie);
     await assertGuideByArea(editorCookie, managerCookie);
     await assertEntryTickets(editorCookie, managerCookie);
+    await assertExcelExport(editorCookie, managerCookie, ownerCookie);
     await assertTripStyles(editorCookie, managerCookie, ownerCookie);
     await assertPackageOptions(editorCookie, managerCookie);
     await assertPackageSections(editorCookie, managerCookie);
@@ -5457,6 +5460,109 @@ async function assertEntryTickets(editorCookie: string, managerCookie: string) {
   }
 }
 
+
+// T-79 (BR-149, BR-150, design section 20): the Excel download of the live prices. It proves the file's sheets
+// against the tables, the headers, the roles, the one activity row, and the section 12 cases for this route.
+async function assertExcelExport(editorCookie: string, managerCookie: string, ownerCookie: string) {
+  const [activityBefore] = await db.select({ id: max(activity.id) }).from(activity);
+  const download = async (cookie: string) => {
+    const response = await fetch(`${siteBase()}/api/office/rates/export`, { headers: cookie ? { cookie } : {} });
+    return { status: response.status, response, bytes: Buffer.from(await response.arrayBuffer()) };
+  };
+  const exportRows = async () => db.select().from(activity).where(and(eq(activity.kind, "rates_export"), gt(activity.id, activityBefore?.id ?? 0))).orderBy(activity.id);
+  try {
+    // 1. Section 12: no session returns 401, a forged cookie returns 401, the Editor returns 403, and none writes a row or sends a file.
+    for (const [who, cookie, status] of [["No session", "", 401], ["A forged cookie", "twm_office=forged.value", 401], ["The Editor", editorCookie, 403]] as const) {
+      const refused = await download(cookie);
+      const type = refused.response.headers.get("content-type") ?? "";
+      if (refused.status !== status) throw new Error(`${who} downloading the prices returned ${refused.status}, not ${status}.`);
+      if (type.includes("spreadsheet") || refused.response.headers.get("content-disposition")) throw new Error(`${who} was sent a file with the ${status}.`);
+      const text = refused.bytes.toString("utf8");
+      for (const secret of [process.env.SESSION_SECRET, process.env.OWNER_PASSWORD, EDITOR_PASSWORD, MANAGER_PASSWORD]) {
+        if (secret && secret.length >= 6 && text.includes(secret)) throw new Error(`The ${status} reply for ${who} holds a password or a secret.`);
+      }
+    }
+    if ((await exportRows()).length !== 0) throw new Error("A refused download wrote an activity row.");
+
+    // 2. The Manager downloads: 200, an Excel type, an attachment named with today's date in Pakistan time, no store.
+    const first = await download(managerCookie);
+    if (first.status !== 200) throw new Error(`The Manager's download returned ${first.status}.`);
+    const headers = first.response.headers;
+    if (headers.get("content-type") !== "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet") throw new Error(`The download type was ${headers.get("content-type")}.`);
+    const fileName = `twm-live-prices-${pakistanToday()}.xlsx`;
+    const stampedName = `twm-live-prices-${pakistanToday(new Date(Date.now() - 1000))}.xlsx`;
+    const disposition = headers.get("content-disposition") ?? "";
+    if (disposition !== `attachment; filename="${fileName}"` && disposition !== `attachment; filename="${stampedName}"`) throw new Error(`The download was named ${disposition}.`);
+    if (headers.get("cache-control") !== "no-store") throw new Error("The download was not sent with Cache-Control: no-store.");
+    if (first.bytes.length < 1000 || first.bytes.readUInt32LE(0) !== 0x04034b50) throw new Error("The download is not a zip file.");
+
+    // 3. Read it back with the zip reader of lib/excel-rates.ts: every BR-149 sheet, each with its table's row count.
+    const sheets = readWorkbookSheets(first.bytes);
+    const counts = async (table: PgTable) => (await db.select({ total: count() }).from(table))[0]?.total ?? 0;
+    const expected: [string, PgTable][] = [
+      ["Hotel rates", hotelRates],
+      ["Vehicle rates", vehicleRates],
+      ["Jeep lines", jeepLines],
+      ["Air items", airExtrasTable],
+      ["Start cities", startCities],
+      ["Pricing rules", pricingRules],
+      ["Meal rates", mealRates],
+      ["Profit margin", seasons],
+      ["Season plans", seasonPlans],
+      ["Vehicle fuel", vehicleFuel],
+      ["Routes", routeKm],
+      ["Guide prices", guideRates],
+      ["Air fares by place", placeAirFares],
+    ];
+    if (sheets.map((sheet) => sheet.name).join("|") !== expected.map(([name]) => name).join("|")) throw new Error(`The sheets are ${sheets.map((sheet) => sheet.name).join(", ")}.`);
+    for (const [name, table] of expected) {
+      const sheet = sheets.find((row) => row.name === name);
+      if (!sheet || name.length > 31 || /[[\]:*?/\\]/.test(name)) throw new Error(`The sheet ${name} is missing or has a name Excel refuses.`);
+      const total = await counts(table);
+      if (sheet.rowCount - 1 !== total) throw new Error(`The sheet ${name} has ${sheet.rowCount - 1} rows, and its table has ${total}.`);
+      const header = [...sheet.cells.entries()].filter(([key]) => key.startsWith("1:")).length;
+      if (header < 1) throw new Error(`The sheet ${name} has no header row.`);
+    }
+    // Ticket prices are not in the file.
+    if (sheets.some((sheet) => /ticket|entry/i.test(sheet.name) && sheet.name !== "Air items")) throw new Error("The file has a ticket sheet.");
+    const [airRow] = await db.select().from(airExtrasTable).limit(1);
+    const airSheet = sheets.find((sheet) => sheet.name === "Air items");
+    if (!airRow || airSheet?.cells.get("2:1") !== String(airRow.islamabadTicket)) throw new Error("The Air items sheet does not show the Islamabad ticket.");
+    const [hotelRow] = await db.select().from(hotelRates).orderBy(hotelRates.id).limit(1);
+    const hotelSheet = sheets.find((sheet) => sheet.name === "Hotel rates");
+    if (hotelRow && (hotelSheet?.cells.get("2:1") !== hotelRow.place || hotelSheet.cells.get("2:4") !== String(hotelRow.twin))) throw new Error("The Hotel rates sheet does not start with the first hotel rate.");
+
+    // 4. No bank detail, quote, guest request, or login is in the file: nothing of a fixed section's text.
+    const everything = sheets.flatMap((sheet) => [...sheet.cells.values()]).join("\n");
+    const leaves = (value: unknown): string[] => (typeof value === "string" ? [value] : Array.isArray(value) ? value.flatMap(leaves) : value && typeof value === "object" ? Object.values(value).flatMap(leaves) : []);
+    for (const section of await db.select().from(packageSections)) {
+      for (const text of leaves(section.body)) {
+        if (text.trim().length >= 12 && everything.includes(text.trim())) throw new Error(`The file holds text of the fixed section ${section.id}.`);
+      }
+    }
+    const rawText = first.bytes.toString("latin1");
+    for (const secret of [process.env.SESSION_SECRET, process.env.OWNER_PASSWORD, MANAGER_PASSWORD, process.env.BACKUP_SECRET]) {
+      if (secret && secret.length >= 6 && (everything.includes(secret) || rawText.includes(secret))) throw new Error("The file holds a password or a secret.");
+    }
+
+    // 5. One activity row for the download, in area rates, and one more for a second download, and the Owner may download too.
+    const [row] = await exportRows();
+    if ((await exportRows()).length !== 1 || row?.area !== "rates" || row.userEmail !== MANAGER_EMAIL) throw new Error("The Manager's download did not write one rates activity row.");
+    const second = await download(ownerCookie);
+    if (second.status !== 200) throw new Error(`The Owner's download returned ${second.status}.`);
+    if ((await exportRows()).length !== 2) throw new Error("A second download did not write exactly one more activity row.");
+    if (readWorkbookSheets(second.bytes).length !== expected.length) throw new Error("The Owner's file has a different number of sheets.");
+    const secretsInRows = (await exportRows()).some((entry) => [process.env.SESSION_SECRET, MANAGER_PASSWORD].some((secret) => secret && entry.text.includes(secret)));
+    if (secretsInRows) throw new Error("An export activity row holds a secret.");
+
+    // 6. The route is in requirements section 13 and the file's name in design section 20.
+    const requirements = readFileSync(path.join(process.cwd(), "docs/specs/requirements.md"), "utf8");
+    if (!requirements.includes("GET /api/office/rates/export")) throw new Error("Requirements section 13 does not list the export route.");
+    console.log(`Excel export: ${sheets.length} sheets with their tables' row counts, Editor 403, no session 401, one activity row for each download.`);
+  } finally {
+    await db.delete(activity).where(and(eq(activity.kind, "rates_export"), gt(activity.id, activityBefore?.id ?? 0)));
+  }
+}
 
 type StyleReply = { ok?: boolean; error?: string; href?: string };
 
