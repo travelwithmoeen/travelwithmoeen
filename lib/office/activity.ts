@@ -29,6 +29,8 @@ export const ACTIVITY_AREA_OF_KIND = {
   route_km: "rates",
   // T-75 (BR-142, BR-150): a place's guide price set, saved, or cleared.
   guide_rate: "rates",
+  // T-72 (BR-137, BR-138): a place's own air fare set, saved, or cleared.
+  air_fare: "rates",
   // T-79 (BR-149): the live prices downloaded as an Excel file.
   rates_export: "rates",
   quote: "rates",

@@ -57,6 +57,7 @@ const LIST_OF_KIND: Record<string, string> = {
   vehicle_fuel: "/office/rates/fuel",
   route_km: "/office/rates/fuel",
   guide_rate: "/office/rates/guide",
+  air_fare: "/office/rates/air-fares",
   rates_export: "/office/rates",
   quote: "/office/rates/quote",
   day_plan: "/office/rates/day-plans",

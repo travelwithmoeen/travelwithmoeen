@@ -283,6 +283,53 @@ export function VehicleRateDrawers({ places, roadCities, websitePlaces, vehicles
   );
 }
 
+// T-72 (BR-136): the Jeep lines tab. A jeep line is added to a place that already has rates. The Owner and the
+// Manager add one, and only the Owner deletes one.
+export function JeepLineDrawer({ places }: { places: string[] }) {
+  const [message, setMessage] = useState("");
+  return (
+    <Actions message={message}>
+      <DrawerForm
+        kind="jeep_add"
+        button="Add jeep line"
+        icon="plus"
+        title="Add a jeep line"
+        description="A jeep for each group of the line's people, added to every quote for the place and mode while the line is on. To offer one of two jeep products, turn the other off."
+        submit="Add jeep line"
+        busyLabel="Adding jeep line"
+        onSaved={setMessage}
+      >
+        <Field id="add-jeep-place" label="Place" help="A place that already has rates. Add a new place on the Hotels tab first.">
+          <select className="select" id="add-jeep-place" name="place" defaultValue={places[0] ?? ""} aria-describedby={helpId("add-jeep-place")}>
+            {places.map((place) => (
+              <option key={place} value={place}>
+                {place}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field id="add-jeep-mode" label="Mode">
+          <select className="select" id="add-jeep-mode" name="mode" defaultValue="both">
+            <option value="road">Road</option>
+            <option value="air">Air</option>
+            <option value="both">Both</option>
+          </select>
+        </Field>
+        <Field id="add-jeep-label" label="Label" help="Up to 80 characters, such as Jeep and permit to Neelum Valley Kashmir.">
+          <input className="input" id="add-jeep-label" name="label" maxLength={80} autoComplete="off" required aria-describedby={helpId("add-jeep-label")} />
+        </Field>
+        <Field id="add-jeep-people" label="People for each jeep" help="From 1 to 20. A group of more people needs more jeeps.">
+          <input className="input" id="add-jeep-people" name="people" inputMode="numeric" autoComplete="off" defaultValue="6" required aria-describedby={helpId("add-jeep-people")} />
+        </Field>
+        <MoneyField id="add-jeep-amount" name="amount" label="Amount, for each jeep" />
+        <div className="field full">
+          <Check name="live" label="On for quotes" defaultChecked />
+        </div>
+      </DrawerForm>
+    </Actions>
+  );
+}
+
 // BR-91: the Start cities tab. A start city is not deleted.
 export function StartCityDrawer() {
   const [message, setMessage] = useState("");

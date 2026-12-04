@@ -40,7 +40,7 @@ export type StartCity = {
   longRoutePerVehicleDay: number;
   sortOrder: number;
 };
-export type Jeep = { id: number; place: string; mode: string; label: string; amount: number; live: boolean };
+export type Jeep = { id: number; place: string; mode: string; label: string; people: number; amount: number; live: boolean };
 
 export type PricingRules = {
   guidePerDay: number;
@@ -61,6 +61,7 @@ export type MealRate = { id: number; grade: string; dinner: number; lunch: numbe
 export type VehicleFuelDesk = { vehicle: string; fuel: string; kmPerLiter: number };
 // T-75 (BR-142): a place's own guide price for each day.
 export type GuideRateDesk = { place: string; perDay: number };
+export type AirFareDesk = { place: string; fare: number };
 export type RouteKmDesk = { place: string; startCity: string; mode: string; outAndBack: number; perMiddleDay: number };
 
 export type RateDeskView = {
@@ -76,6 +77,8 @@ export type RateDeskView = {
   routeKm: RouteKmDesk[];
   // T-75 (BR-142): the Guide prices tab.
   guideRates: GuideRateDesk[];
+  // T-72 (BR-137): the places' own adult air fares from Islamabad.
+  airFares: AirFareDesk[];
   rules: PricingRules | null;
   meals: MealRate[];
 };

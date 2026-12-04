@@ -95,6 +95,8 @@ export type QuoteRates = {
   guideByPlace: Record<string, number>;
   meals: { grade: string; dinner: number; lunch: number }[];
   islamabadTicket: number | null;
+  // T-72 (BR-137): the places with their own adult air fare, used in place of the Islamabad ticket.
+  airFareByPlace: Record<string, number>;
   airExtras: Record<string, number>;
 };
 
@@ -375,7 +377,9 @@ export function QuoteScreen({ options, vehicles, margin, seasonPlans, rates }: Q
 
   const air = transport && fields.mode === "air";
   const mealRate = rates.meals.find((row) => row.grade === fields.grade);
-  const adultFare = rates.islamabadTicket === null ? null : rates.islamabadTicket + (rates.airExtras[fields.startCity] ?? 0);
+  // T-72: a place with its own air fare uses it in place of the Islamabad ticket, with the start city extra on top.
+  const baseFare = rates.airFareByPlace[fields.place] ?? rates.islamabadTicket;
+  const adultFare = baseFare === null ? null : baseFare + (rates.airExtras[fields.startCity] ?? 0);
   const typed = fields.roomCount !== null || fields.vehicleCount !== null;
   // A count field shows the typed number, or the automatic one from the last price.
   const count = (name: "roomCount" | "vehicleCount", label: string, auto: number | undefined) => {

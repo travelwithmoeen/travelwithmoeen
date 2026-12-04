@@ -6,6 +6,9 @@
 
 ### 4 December 2026
 
+- New: **Add jeep line** on the **Jeep lines** tab. Choose the place, **Road**, **Air** or **Both**, the label, the people for each jeep (1 to 20) and the amount. The Owner and Managers can add one. Only the Owner can delete one. See **Jeep lines and air fares by place**.
+- New: the **Air fares** tab. A place can have its own adult air fare from Islamabad. An air quote to that place uses it instead of the Islamabad ticket, and the package's flight ticket note shows the same fare. A place with no fare uses the Islamabad ticket, so every quote is priced as before.
+- New: renaming a place also moves its air fare.
 - New: the **Seasons** tab under **Rates and quotes**. A season has a name, a first day, a last day, and a profit margin. It starts with Blossom, Summer, Autumn and Winter, with no margin. See **Seasons**.
 - New: a quote can have a **Travel date**. The office quote screen and the guest calculator on the website both have it, and it is optional. See **Travel date and the profit margin**.
 - New: the margin of a quote is now chosen in this order: the margin you type on the quote screen, then the margin of the season of the travel date, then the saved margin. A season with no margin, a date in no season and a quote with no date all use the saved margin.
@@ -362,8 +365,9 @@ The tabs under **Rates and quotes** hold the numbers for every quote. When you s
 |---|---|---|
 | Hotels | For each place, start city (or Air) and grade: the twin rate, the 3-share rate and the hotel name | The hotel line. A room with 3 guests uses the 3-share rate. |
 | Vehicles | For each vehicle and place: rent per day, fuel per day, toll and seats. Each row can be on or off. | The vehicle line, and how many vehicles a group needs |
-| Jeep lines | A jeep cost for a place, by road, by air or both, for each group of up to 6 people. Each line can be on or off. | A jeep line on quotes for that place |
+| Jeep lines | A jeep cost for a place, by road, by air or both, for each group of the line's people (1 to 20). Each line can be on or off. **Add jeep line** adds one. | A jeep line on quotes for that place |
 | Air extras | Islamabad ticket, welcome pack, entry, infant extra, sticker | The air ticket line and the air extra lines |
+| Air fares | For each rate place: its own adult air fare from Islamabad, or blank to use the Islamabad ticket | The air ticket line, and the flight ticket note of a package, for that place |
 | Start cities | For each city: **Road trips** and **Air trips** switches, the air extra, and the long-route extra (after how many days, and how much per vehicle per day) | Which cities a trip can start from, tickets from that city, and long road trips from Lahore |
 | Profit margin | The saved margin, as a whole percent | Every guest quote, and the first margin on an office quote |
 | Seasons | For each season: the name, the first and last day, and a margin or none | The margin of a quote that has a travel date. See Seasons. |
@@ -374,11 +378,35 @@ The tabs under **Rates and quotes** hold the numbers for every quote. When you s
 
 To add a new rate, click **Add rate** on the **Hotels** or **Vehicles** tab. To add a new place, click **Add rate** on the **Hotels** tab, type the new name in **Place**, and add its first hotel rate. Then add its vehicle rates on the **Vehicles** tab. To rename a place, click **Rename a place**. The new name is used on every hotel rate, vehicle rate and jeep line of that place, in one save. To add a city that trips start from, click **Add start city** on the **Start cities** tab.
 
-Only the Owner can delete a price row. It is better to turn a hotel or vehicle row off. Then it is not offered, but it stays in the office.
+Only the Owner can delete a price row, such as a jeep line. It is better to turn a hotel, vehicle or jeep row off. Then it is not offered, but it stays in the office.
 
 ![The Hotels tab with twin and 3-share rates](/help/10-hotels.png)
 
 *The Hotels tab. It shows the twin and 3-share rates for each place, start city and grade, the hotel name, and the Offered switch.*
+
+### Jeep lines and air fares by place
+
+Some places need a jeep, and some places have their own air fare. The Owner and Managers set both.
+
+1. To add a jeep line, open the **Jeep lines** tab and click **Add jeep line**.
+2. Choose the **Place**. It must already have rates. Add a new place on the **Hotels** tab first.
+3. Choose **Road**, **Air** or **Both**, and type the **Label**, such as Jeep and permit to Neelum Valley Kashmir. A label is up to 80 characters.
+4. Type the **People for each jeep**, from 1 to 20, and the **Amount** for each jeep. Leave **On for quotes** ticked, or untick it. Click **Add jeep line**.
+5. A quote for that place and mode adds one jeep for each group of that many adults and children. To offer one of two jeep products, turn the other one off in the table. Only the Owner sees **Delete** on a row.
+6. To give a place its own air fare, open the **Air fares** tab. Type the adult fare from Islamabad in the row of the place, and click **Save**. Clear the box and click **Save** to go back to the Islamabad ticket.
+7. To quote a place by air, it needs an air hotel rate and an air vehicle rate. Add both with **Add rate**, and choose **Air** as the start city.
+
+An air quote to a place with its own fare uses it in place of the Islamabad ticket. The start city's air extra and the child and infant fares still apply on top of it. The flight ticket note of a package shows the same fare.
+
+![The Jeep lines tab with Add jeep line](/help/16-jeep-lines.png)
+
+*The Jeep lines tab. Add jeep line is at the top, and the Owner sees Delete on each row.*
+
+![The Air fares tab](/help/17-air-fares.png)
+
+*The Air fares tab: each place with its own adult fare from Islamabad, or the Islamabad ticket.*
+
+> **اردو نوٹ:** جیپ لائن شامل کرنے کے لیے Jeep lines ٹیب میں Add jeep line دبائیں، جگہ چنیں، Road، Air یا Both چنیں، لیبل، فی جیپ لوگ اور رقم لکھیں۔ صرف Owner جیپ لائن مٹا سکتا ہے۔ Air fares ٹیب میں کسی جگہ کا اپنا ہوائی کرایہ لکھا جا سکتا ہے، جو اس جگہ کی ہوائی کوٹ میں اسلام آباد ٹکٹ کی جگہ لگتا ہے۔ خالی چھوڑیں تو اسلام آباد ٹکٹ ہی لگتا ہے۔
 
 > **اردو نوٹ:** Rates and quotes کے ہر ٹیب میں کوٹ کا ایک حصہ ہے: ہوٹل، گاڑی، جیپ، ائیر ٹکٹ، شہر، منافع اور باقی اصول۔ ریٹ بدلنے سے نئی کوٹس فوراً بدل جاتی ہیں، محفوظ کوٹس نہیں۔ ڈیلیٹ کرنے کی بجائے ریٹ بند (off) کرنا بہتر ہے۔
 
@@ -456,7 +484,8 @@ Some lines are added only when needed:
 - **Dinner**: dinner rate for the grade × adults and children × nights.
 - **Lunch**: lunch rate for the grade × adults and children × days.
 - **Children and infants on air trips**: a child pays the child part of the adult fare. A lap infant and an infant with a seat each pay their own fixed fare. These fares are in **Pricing rules**.
-- **Jeep line**: one for each group of up to 6 adults and children, at places that need a jeep.
+- **Jeep line**: one for each group of the line's people (up to 6 on most lines), adults and children, at places that need a jeep.
+- **Air tickets at a place with its own fare**: the adult fare is the place's fare from the **Air fares** tab plus the start city's air extra, in place of the Islamabad ticket plus the extra.
 - **Long-route extra**: for a long road trip from Lahore. It adds an amount per vehicle for each day after a set number of days.
 - **Rooms**: people who need a seat ÷ people per room, rounded up. Only rooms with 3 guests use the 3-share rate.
 

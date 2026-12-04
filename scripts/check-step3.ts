@@ -20,7 +20,7 @@ import { comfortWarnings, dayFlags, dayHours, FREE_DAY_LABEL, FREE_DAY_TEXT, fre
 import { readWorkbookSheets } from "../lib/excel-rates";
 import { loadHelpManual, readHelpManual } from "../lib/help";
 import { renderPackageHtml } from "../lib/package-document";
-import { buildQuote, quoteOptions, type QuoteInput } from "../lib/quote";
+import { airFares, buildQuote, findStartCity, placeAirFare, quoteOptions, type QuoteInput } from "../lib/quote";
 import { insertWithCode, newQuoteCode, QUOTE_CODE_ALPHABET, readQuoteCode } from "../lib/quote-code";
 import { loadCatalog } from "../lib/rates";
 import { isSeasonDay, lastTravelDate, overlappingSeason, pakistanToday, readTravelDate, seasonFor, STARTING_SEASONS } from "../lib/seasons";
@@ -865,6 +865,7 @@ async function assertOfficeRequests(savedIds: number[]) {
     await assertDeskPricing(managerCookie);
     await assertStartCities(editorCookie, managerCookie);
     await assertDayPlans(editorCookie, managerCookie);
+    await assertJeepLinesAndAirFares(editorCookie, managerCookie, ownerCookie);
     await assertStopsAndHours(editorCookie, managerCookie);
     await assertSeasonPlans(editorCookie, managerCookie);
     await assertFuelByKm(editorCookie, managerCookie);
@@ -4122,6 +4123,168 @@ async function assertDayPlans(editorCookie: string, managerCookie: string) {
     await db.delete(hotelRates).where(inArray(hotelRates.place, [testPlace, renamedPlace]));
     await db.delete(placeHotelNames).where(and(eq(placeHotelNames.place, place), eq(placeHotelNames.grade, "Deluxe")));
     if (savedLine) await db.insert(placeHotelNames).values(savedLine);
+  }
+}
+
+// T-72 (BR-136 to BR-138, BR-113, BR-90): add and delete a jeep line, a place's own air fare, and the place rename.
+// The check makes its own place, with air hotel and vehicle rows, as the T-72 row does for Kalash Valley & Chitral.
+async function assertJeepLinesAndAirFares(editorCookie: string, managerCookie: string, ownerCookie: string) {
+  const stamp = Date.now();
+  const place = `T72 Place ${stamp}`;
+  const other = `T72 Other ${stamp}`;
+  const renamed = `T72 Renamed ${stamp}`;
+  const names = [place, other, renamed];
+  const baseQuoteIds = (await db.select({ id: quotes.id }).from(quotes)).map((row) => row.id);
+  const basePlanIds = (await db.select({ id: dayPlans.id }).from(dayPlans)).map((row) => row.id);
+  const rows = async () =>
+    JSON.stringify([
+      await db.select().from(jeepLines).orderBy(jeepLines.id),
+      await db.select().from(placeAirFares).orderBy(placeAirFares.place),
+      await db.select().from(hotelRates).where(inArray(hotelRates.place, names)).orderBy(hotelRates.id),
+    ]);
+  // A good save writes one activity row. A refused save changes nothing and writes none.
+  const saves = async (form: FormData, cookie: string, status: number, what: string, error?: string) => {
+    const rowsBefore = await activityCount();
+    const snapshot = await rows();
+    const result = await officePost("/api/office/rates", form, cookie);
+    if (result.status !== status) throw new Error(`${what} returned ${result.status}, not ${status}: ${result.body.error ?? ""}`);
+    if (error && result.body.error !== error) throw new Error(`${what} said "${result.body.error ?? ""}", not "${error}".`);
+    const written = (await activityCount()) - rowsBefore;
+    if (written !== (status === 200 ? 1 : 0)) throw new Error(`${what} wrote ${written} activity rows.`);
+    if (status !== 200 && (await rows()) !== snapshot) throw new Error(`${what} changed a stored row.`);
+    return result;
+  };
+  const lastActivity = async () => (await db.select().from(activity).orderBy(desc(activity.id)).limit(1))[0];
+  const jeepForm = (values: Record<string, string>) => formOf({ kind: "jeep_add", place, mode: "air", label: `T72 air jeep ${stamp}`, people: "6", amount: "20000", live: "on", ...values });
+  const fareForm = (fare: string, target = place) => formOf({ kind: "air_fare_save", place: target, fare });
+  const airQuote = (target: string, cookie: string) => quoteReply({ place: target, startCity: "Islamabad", mode: "air", days: 3, vehicle: "Gli Car" }, cookie);
+  const ticketLine = (reply: QuoteReply) => reply.lines?.find((line) => line.label === "Air tickets");
+  const made: number[] = [];
+
+  try {
+    // BR-137, BR-113: the fare in the quote and in the flight ticket note comes from airFares.
+    const catalog = await loadCatalog();
+    const lahore = findStartCity(catalog.startCities, "Lahore");
+    if (!lahore || !catalog.rules) throw new Error("The T-72 check needs the Lahore start city and the pricing rules.");
+    const plain = airFares(catalog.air, lahore, catalog.rules);
+    const own = airFares(catalog.air, lahore, catalog.rules, 30_000);
+    if (plain.adultFare !== catalog.air.islamabadTicket + lahore.airExtra || own.adultFare !== 30_000 + lahore.airExtra || own.childFare !== Math.round((own.adultFare * catalog.rules.childFarePercent) / 100)) throw new Error("airFares does not put a place's own fare in place of the Islamabad ticket, with the start city extra on top.");
+    if (placeAirFare({ airFares: [{ place: "A", fare: 5 }] }, "A") !== 5 || placeAirFare({ airFares: [] }, "A") !== null || placeAirFare({}, "A") !== null) throw new Error("placeAirFare is wrong.");
+
+    // The place has air hotel and vehicle rows, so it can be quoted by air (BR-90).
+    await saves(formOf({ kind: "hotel_rate_add", place, startCity: "Air", grade: "Deluxe", twin: "9000", triple: "11000", hotelName: "", offered: "on" }), managerCookie, 200, "The air hotel row");
+    await saves(formOf({ kind: "vehicle_rate_add", place, startCity: "Air", vehicle: "Gli Car", seats: "4", rent: "8000", fuel: "7000", toll: "5000", live: "on" }), managerCookie, 200, "The air vehicle row");
+    const baseline = await airQuote(place, managerCookie);
+    const baseTicket = ticketLine(baseline);
+    if (!baseline.ok || baseTicket?.amount !== 2 * catalog.air.islamabadTicket) throw new Error(`The air quote to the test place has the ticket line ${JSON.stringify(baseTicket)}, not 2 × the Islamabad ticket.`);
+
+    // BR-136: a jeep line. Refused saves return 400 with their messages and change nothing.
+    await saves(jeepForm({}), editorCookie, 403, "An Editor's jeep line");
+    await saves(jeepForm({ place: "T72 Nowhere" }), managerCookie, 400, "A jeep line for a place with no rates", "Choose a place that has rates. Add a new place on the Hotels tab first.");
+    await saves(jeepForm({ people: "0" }), managerCookie, 400, "A jeep line for 0 people", "Enter at least 1 person for each jeep.");
+    await saves(jeepForm({ people: "21" }), managerCookie, 400, "A jeep line for 21 people", "Enter the people for each jeep of 20 or less.");
+    await saves(jeepForm({ people: "six" }), managerCookie, 400, "A jeep line for six people");
+    await saves(jeepForm({ label: "   " }), managerCookie, 400, "A jeep line with a blank label", "Enter the jeep line's label.");
+    await saves(jeepForm({ label: "j".repeat(81) }), managerCookie, 400, "A jeep line with an 81 character label", "Enter a label of 80 characters or less.");
+    await saves(jeepForm({ amount: "" }), managerCookie, 400, "A jeep line with a blank amount", "Enter an amount.");
+    await saves(jeepForm({ amount: "-5" }), managerCookie, 400, "A jeep line with a negative amount");
+    await saves(jeepForm({ amount: "10000001" }), managerCookie, 400, "A jeep line over the limit");
+    await saves(jeepForm({ mode: "sea" }), managerCookie, 400, "A jeep line for an unknown mode", "Choose Road, Air, or Both.");
+    const label = `T72 air jeep ${stamp}`;
+    await saves(jeepForm({ place: place.toUpperCase() }), managerCookie, 200, "A Manager's air jeep line, the place typed in capitals");
+    const [jeep] = await db.select().from(jeepLines).where(eq(jeepLines.label, label));
+    if (!jeep || jeep.place !== place || jeep.mode !== "air" || jeep.people !== 6 || jeep.amount !== 20_000 || !jeep.live) throw new Error(`The jeep line is stored as ${JSON.stringify(jeep)}.`);
+    const added = await lastActivity();
+    if (added?.kind !== "jeep_line" || added.area !== "rates" || added.recordId !== String(jeep.id) || added.text !== `Added jeep line ${label}, ${place}, by air`) throw new Error(`The jeep add activity row is ${JSON.stringify(added)}.`);
+    await saves(jeepForm({ label: label.toLowerCase() }), managerCookie, 400, "A second jeep line with the same label and mode", `${place} already has a jeep line named ${label.toLowerCase()} for that mode. Change it in the table.`);
+    // A road jeep line is not added to an air quote, and the air jeep line is, for a guest too.
+    await saves(jeepForm({ mode: "road", label: `T72 road jeep ${stamp}` }), managerCookie, 200, "A road jeep line");
+    const withJeep = await airQuote(place, managerCookie);
+    const jeepLine = withJeep.lines?.find((line) => line.label === label);
+    if (jeepLine?.amount !== 20_000 || withJeep.lines?.some((line) => line.label.includes("road jeep"))) throw new Error(`The air quote has the jeep lines ${JSON.stringify(withJeep.lines?.map((line) => line.label))}.`);
+    const guestJeep = await airQuote(place, "");
+    if (guestJeep.total !== withJeep.total) throw new Error("A guest air quote does not add the jeep line the way a staff quote does.");
+
+    // BR-137, BR-138: the Air fares tab. Refused saves, an Editor, and the fare in the quote.
+    await saves(fareForm("30000"), editorCookie, 403, "An Editor's air fare");
+    await saves(fareForm("30000", "T72 Nowhere"), managerCookie, 400, "An air fare for a place with no rates", "That place was not found. Choose a place that has rates.");
+    for (const bad of ["abc", "-5", "10000001", "30 000"]) await saves(fareForm(bad), managerCookie, 400, `An air fare of "${bad}"`);
+    await saves(fareForm("30000", place.toLowerCase()), managerCookie, 200, "A Manager's air fare of 30,000");
+    const [fare] = await db.select().from(placeAirFares).where(eq(placeAirFares.place, place));
+    if (fare?.fare !== 30_000) throw new Error("The air fare was not stored under the place's spelling.");
+    const setRow = await lastActivity();
+    if (setRow?.kind !== "air_fare" || setRow.area !== "rates" || setRow.recordId !== place || setRow.text !== `Set the air fare of ${place}, 30000`) throw new Error(`The air fare activity row is ${JSON.stringify(setRow)}.`);
+    const priced = await airQuote(place, managerCookie);
+    const pricedTicket = ticketLine(priced);
+    if (pricedTicket?.amount !== 2 * 30_000 || !pricedTicket.working.includes("30,000") || !pricedTicket.working.includes(place)) throw new Error(`With a fare of 30,000, the ticket line is ${JSON.stringify(pricedTicket)}.`);
+    const guestPriced = await airQuote(place, "");
+    if (guestPriced.total !== priced.total || !guestPriced.total || guestPriced.total >= (withJeep.total ?? 0)) throw new Error(`The guest air quote with the fare is ${guestPriced.total}, the staff quote ${priced.total}.`);
+    // A Skardu air quote still uses the Islamabad ticket.
+    const skardu = await airQuote("Skardu Valley", managerCookie);
+    if (!skardu.ok || ticketLine(skardu)?.amount !== 2 * catalog.air.islamabadTicket || ticketLine(skardu)?.working.includes(place)) throw new Error(`A Skardu air quote has the ticket line ${JSON.stringify(ticketLine(skardu))}.`);
+    await saves(fareForm("35000"), managerCookie, 200, "Changing the air fare");
+    if ((await lastActivity())?.text !== `Saved the air fare of ${place}, 35000`) throw new Error("Changing a fare did not write its own activity row.");
+    await saves(fareForm("30000"), managerCookie, 200, "Setting the air fare back to 30,000");
+
+    // BR-113: the flight ticket note of a package shows the place's own fare.
+    for (const part of ["out_air", "back_air"] as const) await db.insert(dayPlans).values({ place, part, position: 0, title: `T72 ${part} ${stamp}`, overnight: "Town", sections: [] });
+    const savedQuote = await officePost("/api/office/rates", formOf({ kind: "quote", place, startCity: "Islamabad", mode: "air", days: "3", adults: "2", children: "0", lapInfants: "0", seatInfants: "0", grade: "Deluxe", vehicle: "Gli Car", seasonPercent: "20" }), managerCookie);
+    if (savedQuote.status !== 200 || !savedQuote.body.href) throw new Error(`The air quote save was refused: ${savedQuote.body.error ?? savedQuote.status}.`);
+    const quoteId = Number(savedQuote.body.href.split("/").at(-1));
+    made.push(quoteId);
+    const note = (await (await fetch(`${siteBase()}/api/office/quotes/${quoteId}/package`, { headers: { cookie: managerCookie } })).text()).replace(/<!-- -->/g, "");
+    const childFare = Math.round((30_000 * catalog.rules.childFarePercent) / 100);
+    if (!note.includes("Rs. 30,000 per adult") || !note.includes(`Rs. ${childFare.toLocaleString("en-US")} per child`)) throw new Error("The flight ticket note does not show the place's own fare.");
+
+    // Clearing a fare is an edit: the Islamabad ticket applies again. Clearing a place with none changes nothing.
+    await saves(fareForm(""), managerCookie, 200, "Clearing the air fare");
+    if ((await lastActivity())?.text !== `Cleared the air fare of ${place}, it uses the Islamabad ticket` || (await db.select().from(placeAirFares).where(eq(placeAirFares.place, place))).length !== 0) throw new Error("A cleared fare is still stored, or it wrote no activity row.");
+    if (ticketLine(await airQuote(place, managerCookie))?.amount !== baseTicket.amount) throw new Error("After the fare is cleared, the ticket is not the Islamabad ticket again.");
+    const rowsBeforeNoop = await activityCount();
+    const noop = await officePost("/api/office/rates", fareForm(""), managerCookie);
+    if (noop.status !== 200 || (await activityCount()) !== rowsBeforeNoop) throw new Error("Clearing a fare that is not set did not change nothing.");
+
+    // BR-136, BR-03: only the Owner deletes a jeep line. A Manager and an Editor are refused with 403.
+    await saves(formOf({ kind: "jeep_delete", id: jeep.id }), managerCookie, 403, "A Manager's jeep line delete", "Only the Owner can delete a price row.");
+    await saves(formOf({ kind: "jeep_delete", id: jeep.id }), editorCookie, 403, "An Editor's jeep line delete");
+    await saves(formOf({ kind: "jeep_delete", id: 999999 }), ownerCookie, 400, "A delete of a missing jeep line", "That jeep line was not found.");
+    await saves(formOf({ kind: "jeep_delete", id: "abc" }), ownerCookie, 400, "A delete with a bad id");
+    await saves(formOf({ kind: "jeep_delete", id: jeep.id }), ownerCookie, 200, "The Owner's jeep line delete");
+    if ((await lastActivity())?.text !== `Deleted jeep line ${label}, ${place}` || (await db.select().from(jeepLines).where(eq(jeepLines.id, jeep.id))).length !== 0) throw new Error("The Owner's delete did not remove the jeep line or write its row.");
+    const jeepsPage = (await officePage("/office/rates/jeeps", ownerCookie)).html.replace(/<!-- -->/g, "");
+    const managerJeepsPage = (await officePage("/office/rates/jeeps", managerCookie)).html.replace(/<!-- -->/g, "");
+    if (!jeepsPage.includes("Add jeep line") || !jeepsPage.includes("Delete") || !managerJeepsPage.includes("Add jeep line") || managerJeepsPage.includes("Delete<span")) throw new Error("The Jeep lines tab does not show Add jeep line to both and Delete to the Owner only.");
+    const faresPage = (await officePage("/office/rates/air-fares", managerCookie)).html.replace(/<!-- -->/g, "");
+    if (!faresPage.includes("Air fares by place") || !faresPage.includes(place) || !faresPage.includes('href="/office/rates/air-fares"')) throw new Error("The Air fares tab is missing, or does not list the place.");
+    const editorFares = await fetch(`${siteBase()}/office/rates/air-fares`, { headers: { cookie: editorCookie }, redirect: "manual" });
+    if (editorFares.status < 300 || editorFares.status >= 400) throw new Error(`The Air fares tab gave an Editor ${editorFares.status}, not a redirect.`);
+
+    // BR-90: the place rename keeps the place's fare. A rename onto a place that already has a fare is refused
+    // first, and changes no hotel, vehicle, or jeep row.
+    await saves(fareForm("30000"), managerCookie, 200, "The fare again, before the rename");
+    // A fare with no rate rows under its name, as a deleted place can leave, so the name is free as a place but taken
+    // as a fare. The office screen cannot make one, so it is put in the table directly.
+    await db.insert(placeAirFares).values({ place: other, fare: 41_000 });
+    await saves(formOf({ kind: "place_rename", place, name: other }), managerCookie, 400, "A rename onto a place that has a fare", "An air fare already uses that place name. Choose another name.");
+    await saves(formOf({ kind: "place_rename", place, name: renamed }), managerCookie, 200, "Renaming the place");
+    const afterRename = await db.select().from(placeAirFares).where(inArray(placeAirFares.place, [place, renamed]));
+    if (afterRename.length !== 1 || afterRename[0].place !== renamed || afterRename[0].fare !== 30_000) throw new Error(`After a rename, the fare is ${JSON.stringify(afterRename)}.`);
+    if ((await db.select().from(hotelRates).where(eq(hotelRates.place, place))).length !== 0) throw new Error("A hotel row kept the old place name after the rename.");
+
+    // A backup with the air fares restores into a copy.
+    const file = await readBackupFile();
+    if ((file.tables.place_air_fares?.length ?? 0) < 2) throw new Error("The backup does not hold the air fares.");
+    await assertBackupRestoresIntoCopy(file);
+  } finally {
+    if (made.length > 0) await db.delete(quotes).where(inArray(quotes.id, made));
+    const quoteIds = (await db.select({ id: quotes.id }).from(quotes)).map((row) => row.id).filter((id) => !baseQuoteIds.includes(id));
+    if (quoteIds.length > 0) await db.delete(quotes).where(inArray(quotes.id, quoteIds));
+    const planIds = (await db.select({ id: dayPlans.id }).from(dayPlans)).map((row) => row.id).filter((id) => !basePlanIds.includes(id));
+    if (planIds.length > 0) await db.delete(dayPlans).where(inArray(dayPlans.id, planIds));
+    await db.delete(placeAirFares).where(inArray(placeAirFares.place, names));
+    await db.delete(jeepLines).where(inArray(jeepLines.place, names));
+    await db.delete(vehicleRates).where(inArray(vehicleRates.place, names));
+    await db.delete(hotelRates).where(inArray(hotelRates.place, names));
   }
 }
 
