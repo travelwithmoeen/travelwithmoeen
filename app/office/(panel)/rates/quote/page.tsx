@@ -15,6 +15,8 @@ export default async function RatesQuotePage() {
     guideByPlace: Object.fromEntries(desk.guideRates.map((row) => [row.place, row.perDay])),
     meals: desk.meals.map((row) => ({ grade: row.grade, dinner: row.dinner, lunch: row.lunch })),
     islamabadTicket: desk.air?.islamabadTicket ?? null,
+    // T-72 (BR-137): the places with their own air fare.
+    airFareByPlace: Object.fromEntries(desk.airFares.map((row) => [row.place, row.fare])),
     airExtras: Object.fromEntries(desk.startCities.map((city) => [city.name, city.airExtra])),
   };
   return <QuoteScreen options={options} vehicles={vehicles} margin={desk.seasonPercent} seasonPlans={desk.seasonPlans} rates={rates} />;

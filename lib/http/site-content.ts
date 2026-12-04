@@ -7,6 +7,7 @@ import type { Tour } from "@/data/tours";
 import type { HomeSlide, SiteSettings } from "@/lib/content-types";
 import type { DayPlanDesk } from "@/lib/office/day-plans";
 import type { PackageOptionDesk } from "@/lib/office/package-options";
+import type { loadQuoteListAs } from "@/lib/office/quote-list";
 import type { loadQuotePackageAs } from "@/lib/office/quote-package";
 import type { PackageSection } from "@/lib/package";
 import type { loadRateDesk } from "@/lib/rates";
@@ -142,5 +143,21 @@ export async function getSavedQuote(id: string): Promise<SavedQuoteDesk | null> 
   });
   if (!response.ok) return null;
   const body = (await response.json()) as SavedQuoteDesk | { ok: false };
+  return body.ok ? body : null;
+}
+
+export type QuoteListDesk = Extract<Awaited<ReturnType<typeof loadQuoteListAs>>, { ok: true }>;
+
+// T-77 (BR-146): the Quotes list, read through GET /api/office/quotes. Null for a signed-out or refused read.
+export async function getQuoteList(query: { q?: string; source?: string; page?: string }): Promise<QuoteListDesk | null> {
+  const headerStore = await headers();
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) if (value) params.set(key, value);
+  const response = await fetch(await apiUrl(`/api/office/quotes?${params}`), {
+    headers: { cookie: headerStore.get("cookie") ?? "" },
+    cache: "no-store",
+  });
+  if (!response.ok) return null;
+  const body = (await response.json()) as QuoteListDesk | { ok: false };
   return body.ok ? body : null;
 }

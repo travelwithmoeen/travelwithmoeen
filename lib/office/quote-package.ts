@@ -31,7 +31,7 @@ import {
   type PackageSection,
   type TripStyle,
 } from "@/lib/package";
-import { airFares, buildQuote, DEFAULT_HOTEL_CHOICE, findStartCity, GUEST_GRADES, isHotelChoice, type HotelChoice, storedPlace, vehicleKey, type DayEdit, type NightEdit, type QuoteInput, type TripMode } from "@/lib/quote";
+import { airFares, buildQuote, DEFAULT_HOTEL_CHOICE, placeAirFare, findStartCity, GUEST_GRADES, isHotelChoice, type HotelChoice, storedPlace, vehicleKey, type DayEdit, type NightEdit, type QuoteInput, type TripMode } from "@/lib/quote";
 import { loadCatalog } from "@/lib/rates";
 
 // T-61 (BR-109 to BR-116, BR-66, design section 15): the saved quote page and its package. Owner and
@@ -43,6 +43,11 @@ export type SavedDay = { day: number; vehicle: string; rent: number; fuel: numbe
 
 export type SavedQuote = {
   id: number;
+  // T-77 (BR-144): the tracking code, whether the office or a guest saved it, and the travel date and season (T-73).
+  code: string;
+  source: "office" | "guest";
+  travelDate: string | null;
+  seasonName: string | null;
   // T-37h: With hotel on quotes saved before drizzle/0010_hotel_choice.sql.
   hotelChoice: HotelChoice;
   place: string;
@@ -146,6 +151,10 @@ async function loadSavedQuote(id: number): Promise<SavedQuote | null> {
   ]);
   return {
     id: row.id,
+    code: row.code,
+    source: row.source === "guest" ? "guest" : "office",
+    travelDate: row.travelDate,
+    seasonName: row.seasonName,
     hotelChoice: isHotelChoice(row.hotelChoice) ? row.hotelChoice : DEFAULT_HOTEL_CHOICE,
     place: row.place,
     startCity: row.startCity,
@@ -326,7 +335,7 @@ export async function buildPackageDocument(quote: SavedQuote, settings: QuotePac
   const notIncluded = [off.join(", "), ...extras.notIncluded, "All items of a personal nature, and anything not listed under Services Included"];
 
   // BR-113: the same fares the quote uses.
-  const fares = quote.mode === "air" && settings.flightNote && start && catalog.rules ? airFares(catalog.air, start, catalog.rules) : null;
+  const fares = quote.mode === "air" && settings.flightNote && start && catalog.rules ? airFares(catalog.air, start, catalog.rules, placeAirFare(catalog, place)) : null;
 
   return {
     ok: true,

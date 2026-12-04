@@ -9,7 +9,7 @@ import type { PgTable } from "drizzle-orm/pg-core";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { db, sql } from "../lib/db";
-import { activity, airExtras as airExtrasTable, dayPlans, dayPlanStops, guestRequests, guideRates, hotelRates, jeepLines, loginFailures, mealRates, packageOptions, packageSections, placeAirFares, placeHotelNames, pricingRules, photos, places, posts, quoteDays, quoteExtras, quoteNights, quotePackages, quotes, reviews, rolePermissions, roles, routeKm, seasonPlans, seasons, slides, startCities, tourDays, tourPlaces, tours, users, vehicleFuel, vehicleRates } from "../lib/db/schema";
+import { activity, airExtras as airExtrasTable, dayPlans, dayPlanStops, guestRequests, guideRates, hotelRates, jeepLines, loginFailures, mealRates, packageOptions, packageSections, placeAirFares, placeHotelNames, pricingRules, photos, places, posts, quoteDays, quoteExtras, quoteNights, guestQuoteSaves, quotePackages, quotes, reviews, rolePermissions, roles, routeKm, seasonPlans, seasons, slides, startCities, tourDays, tourPlaces, tours, users, vehicleFuel, vehicleRates } from "../lib/db/schema";
 import type { SessionUser } from "../lib/auth/session";
 import { inferTourPlaceLinks, linkInferredTourPlaces } from "../lib/office/tour-places";
 import { authenticate } from "../lib/auth/authenticate";
@@ -17,10 +17,11 @@ import { createUserAs, removeUserAs } from "../lib/office/users";
 import { officeMediaPath } from "../lib/office/media";
 import { BACKUP_TABLES, readBackupFile, type BackupFile } from "../lib/office/backup";
 import { comfortWarnings, dayFlags, dayHours, FREE_DAY_LABEL, FREE_DAY_TEXT, freeDayTitle, hotelLine, hoursText, isHalfHour, isTripStyle, styleLabel, TRIP_STYLES, nightPricePlaces, nightsByOvernight, optionsFor, packageDays, packageExtras, packageMinimumDays, packagePrice, restDayCount, type DayPlanRow, type PackageOption } from "../lib/package";
+import { GUEST_SAVE_DAY_LIMIT, GUEST_SAVE_HOUR_LIMIT, GUEST_SAVE_LIMIT_MESSAGE, hashAddress } from "../lib/guest-quotes";
 import { readWorkbookSheets } from "../lib/excel-rates";
 import { loadHelpManual, readHelpManual } from "../lib/help";
 import { renderPackageHtml } from "../lib/package-document";
-import { buildQuote, quoteOptions, type QuoteInput } from "../lib/quote";
+import { airFares, buildQuote, findStartCity, placeAirFare, quoteOptions, type QuoteInput } from "../lib/quote";
 import { insertWithCode, newQuoteCode, QUOTE_CODE_ALPHABET, readQuoteCode } from "../lib/quote-code";
 import { loadCatalog } from "../lib/rates";
 import { isSeasonDay, lastTravelDate, overlappingSeason, pakistanToday, readTravelDate, seasonFor, STARTING_SEASONS } from "../lib/seasons";
@@ -865,6 +866,7 @@ async function assertOfficeRequests(savedIds: number[]) {
     await assertDeskPricing(managerCookie);
     await assertStartCities(editorCookie, managerCookie);
     await assertDayPlans(editorCookie, managerCookie);
+    await assertJeepLinesAndAirFares(editorCookie, managerCookie, ownerCookie);
     await assertStopsAndHours(editorCookie, managerCookie);
     await assertSeasonPlans(editorCookie, managerCookie);
     await assertFuelByKm(editorCookie, managerCookie);
@@ -872,6 +874,7 @@ async function assertOfficeRequests(savedIds: number[]) {
     await assertEntryTickets(editorCookie, managerCookie);
     await assertExcelExport(editorCookie, managerCookie, ownerCookie);
     await assertTripStyles(editorCookie, managerCookie, ownerCookie);
+    await assertGuestSaves(editorCookie, managerCookie);
     await assertPackageOptions(editorCookie, managerCookie);
     await assertPackageSections(editorCookie, managerCookie);
     assertPackagePriceRules();
@@ -4125,6 +4128,168 @@ async function assertDayPlans(editorCookie: string, managerCookie: string) {
   }
 }
 
+// T-72 (BR-136 to BR-138, BR-113, BR-90): add and delete a jeep line, a place's own air fare, and the place rename.
+// The check makes its own place, with air hotel and vehicle rows, as the T-72 row does for Kalash Valley & Chitral.
+async function assertJeepLinesAndAirFares(editorCookie: string, managerCookie: string, ownerCookie: string) {
+  const stamp = Date.now();
+  const place = `T72 Place ${stamp}`;
+  const other = `T72 Other ${stamp}`;
+  const renamed = `T72 Renamed ${stamp}`;
+  const names = [place, other, renamed];
+  const baseQuoteIds = (await db.select({ id: quotes.id }).from(quotes)).map((row) => row.id);
+  const basePlanIds = (await db.select({ id: dayPlans.id }).from(dayPlans)).map((row) => row.id);
+  const rows = async () =>
+    JSON.stringify([
+      await db.select().from(jeepLines).orderBy(jeepLines.id),
+      await db.select().from(placeAirFares).orderBy(placeAirFares.place),
+      await db.select().from(hotelRates).where(inArray(hotelRates.place, names)).orderBy(hotelRates.id),
+    ]);
+  // A good save writes one activity row. A refused save changes nothing and writes none.
+  const saves = async (form: FormData, cookie: string, status: number, what: string, error?: string) => {
+    const rowsBefore = await activityCount();
+    const snapshot = await rows();
+    const result = await officePost("/api/office/rates", form, cookie);
+    if (result.status !== status) throw new Error(`${what} returned ${result.status}, not ${status}: ${result.body.error ?? ""}`);
+    if (error && result.body.error !== error) throw new Error(`${what} said "${result.body.error ?? ""}", not "${error}".`);
+    const written = (await activityCount()) - rowsBefore;
+    if (written !== (status === 200 ? 1 : 0)) throw new Error(`${what} wrote ${written} activity rows.`);
+    if (status !== 200 && (await rows()) !== snapshot) throw new Error(`${what} changed a stored row.`);
+    return result;
+  };
+  const lastActivity = async () => (await db.select().from(activity).orderBy(desc(activity.id)).limit(1))[0];
+  const jeepForm = (values: Record<string, string>) => formOf({ kind: "jeep_add", place, mode: "air", label: `T72 air jeep ${stamp}`, people: "6", amount: "20000", live: "on", ...values });
+  const fareForm = (fare: string, target = place) => formOf({ kind: "air_fare_save", place: target, fare });
+  const airQuote = (target: string, cookie: string) => quoteReply({ place: target, startCity: "Islamabad", mode: "air", days: 3, vehicle: "Gli Car" }, cookie);
+  const ticketLine = (reply: QuoteReply) => reply.lines?.find((line) => line.label === "Air tickets");
+  const made: number[] = [];
+
+  try {
+    // BR-137, BR-113: the fare in the quote and in the flight ticket note comes from airFares.
+    const catalog = await loadCatalog();
+    const lahore = findStartCity(catalog.startCities, "Lahore");
+    if (!lahore || !catalog.rules) throw new Error("The T-72 check needs the Lahore start city and the pricing rules.");
+    const plain = airFares(catalog.air, lahore, catalog.rules);
+    const own = airFares(catalog.air, lahore, catalog.rules, 30_000);
+    if (plain.adultFare !== catalog.air.islamabadTicket + lahore.airExtra || own.adultFare !== 30_000 + lahore.airExtra || own.childFare !== Math.round((own.adultFare * catalog.rules.childFarePercent) / 100)) throw new Error("airFares does not put a place's own fare in place of the Islamabad ticket, with the start city extra on top.");
+    if (placeAirFare({ airFares: [{ place: "A", fare: 5 }] }, "A") !== 5 || placeAirFare({ airFares: [] }, "A") !== null || placeAirFare({}, "A") !== null) throw new Error("placeAirFare is wrong.");
+
+    // The place has air hotel and vehicle rows, so it can be quoted by air (BR-90).
+    await saves(formOf({ kind: "hotel_rate_add", place, startCity: "Air", grade: "Deluxe", twin: "9000", triple: "11000", hotelName: "", offered: "on" }), managerCookie, 200, "The air hotel row");
+    await saves(formOf({ kind: "vehicle_rate_add", place, startCity: "Air", vehicle: "Gli Car", seats: "4", rent: "8000", fuel: "7000", toll: "5000", live: "on" }), managerCookie, 200, "The air vehicle row");
+    const baseline = await airQuote(place, managerCookie);
+    const baseTicket = ticketLine(baseline);
+    if (!baseline.ok || baseTicket?.amount !== 2 * catalog.air.islamabadTicket) throw new Error(`The air quote to the test place has the ticket line ${JSON.stringify(baseTicket)}, not 2 × the Islamabad ticket.`);
+
+    // BR-136: a jeep line. Refused saves return 400 with their messages and change nothing.
+    await saves(jeepForm({}), editorCookie, 403, "An Editor's jeep line");
+    await saves(jeepForm({ place: "T72 Nowhere" }), managerCookie, 400, "A jeep line for a place with no rates", "Choose a place that has rates. Add a new place on the Hotels tab first.");
+    await saves(jeepForm({ people: "0" }), managerCookie, 400, "A jeep line for 0 people", "Enter at least 1 person for each jeep.");
+    await saves(jeepForm({ people: "21" }), managerCookie, 400, "A jeep line for 21 people", "Enter the people for each jeep of 20 or less.");
+    await saves(jeepForm({ people: "six" }), managerCookie, 400, "A jeep line for six people");
+    await saves(jeepForm({ label: "   " }), managerCookie, 400, "A jeep line with a blank label", "Enter the jeep line's label.");
+    await saves(jeepForm({ label: "j".repeat(81) }), managerCookie, 400, "A jeep line with an 81 character label", "Enter a label of 80 characters or less.");
+    await saves(jeepForm({ amount: "" }), managerCookie, 400, "A jeep line with a blank amount", "Enter an amount.");
+    await saves(jeepForm({ amount: "-5" }), managerCookie, 400, "A jeep line with a negative amount");
+    await saves(jeepForm({ amount: "10000001" }), managerCookie, 400, "A jeep line over the limit");
+    await saves(jeepForm({ mode: "sea" }), managerCookie, 400, "A jeep line for an unknown mode", "Choose Road, Air, or Both.");
+    const label = `T72 air jeep ${stamp}`;
+    await saves(jeepForm({ place: place.toUpperCase() }), managerCookie, 200, "A Manager's air jeep line, the place typed in capitals");
+    const [jeep] = await db.select().from(jeepLines).where(eq(jeepLines.label, label));
+    if (!jeep || jeep.place !== place || jeep.mode !== "air" || jeep.people !== 6 || jeep.amount !== 20_000 || !jeep.live) throw new Error(`The jeep line is stored as ${JSON.stringify(jeep)}.`);
+    const added = await lastActivity();
+    if (added?.kind !== "jeep_line" || added.area !== "rates" || added.recordId !== String(jeep.id) || added.text !== `Added jeep line ${label}, ${place}, by air`) throw new Error(`The jeep add activity row is ${JSON.stringify(added)}.`);
+    await saves(jeepForm({ label: label.toLowerCase() }), managerCookie, 400, "A second jeep line with the same label and mode", `${place} already has a jeep line named ${label.toLowerCase()} for that mode. Change it in the table.`);
+    // A road jeep line is not added to an air quote, and the air jeep line is, for a guest too.
+    await saves(jeepForm({ mode: "road", label: `T72 road jeep ${stamp}` }), managerCookie, 200, "A road jeep line");
+    const withJeep = await airQuote(place, managerCookie);
+    const jeepLine = withJeep.lines?.find((line) => line.label === label);
+    if (jeepLine?.amount !== 20_000 || withJeep.lines?.some((line) => line.label.includes("road jeep"))) throw new Error(`The air quote has the jeep lines ${JSON.stringify(withJeep.lines?.map((line) => line.label))}.`);
+    const guestJeep = await airQuote(place, "");
+    if (guestJeep.total !== withJeep.total) throw new Error("A guest air quote does not add the jeep line the way a staff quote does.");
+
+    // BR-137, BR-138: the Air fares tab. Refused saves, an Editor, and the fare in the quote.
+    await saves(fareForm("30000"), editorCookie, 403, "An Editor's air fare");
+    await saves(fareForm("30000", "T72 Nowhere"), managerCookie, 400, "An air fare for a place with no rates", "That place was not found. Choose a place that has rates.");
+    for (const bad of ["abc", "-5", "10000001", "30 000"]) await saves(fareForm(bad), managerCookie, 400, `An air fare of "${bad}"`);
+    await saves(fareForm("30000", place.toLowerCase()), managerCookie, 200, "A Manager's air fare of 30,000");
+    const [fare] = await db.select().from(placeAirFares).where(eq(placeAirFares.place, place));
+    if (fare?.fare !== 30_000) throw new Error("The air fare was not stored under the place's spelling.");
+    const setRow = await lastActivity();
+    if (setRow?.kind !== "air_fare" || setRow.area !== "rates" || setRow.recordId !== place || setRow.text !== `Set the air fare of ${place}, 30000`) throw new Error(`The air fare activity row is ${JSON.stringify(setRow)}.`);
+    const priced = await airQuote(place, managerCookie);
+    const pricedTicket = ticketLine(priced);
+    if (pricedTicket?.amount !== 2 * 30_000 || !pricedTicket.working.includes("30,000") || !pricedTicket.working.includes(place)) throw new Error(`With a fare of 30,000, the ticket line is ${JSON.stringify(pricedTicket)}.`);
+    const guestPriced = await airQuote(place, "");
+    if (guestPriced.total !== priced.total || !guestPriced.total || guestPriced.total >= (withJeep.total ?? 0)) throw new Error(`The guest air quote with the fare is ${guestPriced.total}, the staff quote ${priced.total}.`);
+    // A Skardu air quote still uses the Islamabad ticket.
+    const skardu = await airQuote("Skardu Valley", managerCookie);
+    if (!skardu.ok || ticketLine(skardu)?.amount !== 2 * catalog.air.islamabadTicket || ticketLine(skardu)?.working.includes(place)) throw new Error(`A Skardu air quote has the ticket line ${JSON.stringify(ticketLine(skardu))}.`);
+    await saves(fareForm("35000"), managerCookie, 200, "Changing the air fare");
+    if ((await lastActivity())?.text !== `Saved the air fare of ${place}, 35000`) throw new Error("Changing a fare did not write its own activity row.");
+    await saves(fareForm("30000"), managerCookie, 200, "Setting the air fare back to 30,000");
+
+    // BR-113: the flight ticket note of a package shows the place's own fare.
+    for (const part of ["out_air", "back_air"] as const) await db.insert(dayPlans).values({ place, part, position: 0, title: `T72 ${part} ${stamp}`, overnight: "Town", sections: [] });
+    const savedQuote = await officePost("/api/office/rates", formOf({ kind: "quote", place, startCity: "Islamabad", mode: "air", days: "3", adults: "2", children: "0", lapInfants: "0", seatInfants: "0", grade: "Deluxe", vehicle: "Gli Car", seasonPercent: "20" }), managerCookie);
+    if (savedQuote.status !== 200 || !savedQuote.body.href) throw new Error(`The air quote save was refused: ${savedQuote.body.error ?? savedQuote.status}.`);
+    const quoteId = Number(savedQuote.body.href.split("/").at(-1));
+    made.push(quoteId);
+    const note = (await (await fetch(`${siteBase()}/api/office/quotes/${quoteId}/package`, { headers: { cookie: managerCookie } })).text()).replace(/<!-- -->/g, "");
+    const childFare = Math.round((30_000 * catalog.rules.childFarePercent) / 100);
+    if (!note.includes("Rs. 30,000 per adult") || !note.includes(`Rs. ${childFare.toLocaleString("en-US")} per child`)) throw new Error("The flight ticket note does not show the place's own fare.");
+
+    // Clearing a fare is an edit: the Islamabad ticket applies again. Clearing a place with none changes nothing.
+    await saves(fareForm(""), managerCookie, 200, "Clearing the air fare");
+    if ((await lastActivity())?.text !== `Cleared the air fare of ${place}, it uses the Islamabad ticket` || (await db.select().from(placeAirFares).where(eq(placeAirFares.place, place))).length !== 0) throw new Error("A cleared fare is still stored, or it wrote no activity row.");
+    if (ticketLine(await airQuote(place, managerCookie))?.amount !== baseTicket.amount) throw new Error("After the fare is cleared, the ticket is not the Islamabad ticket again.");
+    const rowsBeforeNoop = await activityCount();
+    const noop = await officePost("/api/office/rates", fareForm(""), managerCookie);
+    if (noop.status !== 200 || (await activityCount()) !== rowsBeforeNoop) throw new Error("Clearing a fare that is not set did not change nothing.");
+
+    // BR-136, BR-03: only the Owner deletes a jeep line. A Manager and an Editor are refused with 403.
+    await saves(formOf({ kind: "jeep_delete", id: jeep.id }), managerCookie, 403, "A Manager's jeep line delete", "Only the Owner can delete a price row.");
+    await saves(formOf({ kind: "jeep_delete", id: jeep.id }), editorCookie, 403, "An Editor's jeep line delete");
+    await saves(formOf({ kind: "jeep_delete", id: 999999 }), ownerCookie, 400, "A delete of a missing jeep line", "That jeep line was not found.");
+    await saves(formOf({ kind: "jeep_delete", id: "abc" }), ownerCookie, 400, "A delete with a bad id");
+    await saves(formOf({ kind: "jeep_delete", id: jeep.id }), ownerCookie, 200, "The Owner's jeep line delete");
+    if ((await lastActivity())?.text !== `Deleted jeep line ${label}, ${place}` || (await db.select().from(jeepLines).where(eq(jeepLines.id, jeep.id))).length !== 0) throw new Error("The Owner's delete did not remove the jeep line or write its row.");
+    const jeepsPage = (await officePage("/office/rates/jeeps", ownerCookie)).html.replace(/<!-- -->/g, "");
+    const managerJeepsPage = (await officePage("/office/rates/jeeps", managerCookie)).html.replace(/<!-- -->/g, "");
+    if (!jeepsPage.includes("Add jeep line") || !jeepsPage.includes("Delete") || !managerJeepsPage.includes("Add jeep line") || managerJeepsPage.includes("Delete<span")) throw new Error("The Jeep lines tab does not show Add jeep line to both and Delete to the Owner only.");
+    const faresPage = (await officePage("/office/rates/air-fares", managerCookie)).html.replace(/<!-- -->/g, "");
+    if (!faresPage.includes("Air fares by place") || !faresPage.includes(place) || !faresPage.includes('href="/office/rates/air-fares"')) throw new Error("The Air fares tab is missing, or does not list the place.");
+    const editorFares = await fetch(`${siteBase()}/office/rates/air-fares`, { headers: { cookie: editorCookie }, redirect: "manual" });
+    if (editorFares.status < 300 || editorFares.status >= 400) throw new Error(`The Air fares tab gave an Editor ${editorFares.status}, not a redirect.`);
+
+    // BR-90: the place rename keeps the place's fare. A rename onto a place that already has a fare is refused
+    // first, and changes no hotel, vehicle, or jeep row.
+    await saves(fareForm("30000"), managerCookie, 200, "The fare again, before the rename");
+    // A fare with no rate rows under its name, as a deleted place can leave, so the name is free as a place but taken
+    // as a fare. The office screen cannot make one, so it is put in the table directly.
+    await db.insert(placeAirFares).values({ place: other, fare: 41_000 });
+    await saves(formOf({ kind: "place_rename", place, name: other }), managerCookie, 400, "A rename onto a place that has a fare", "An air fare already uses that place name. Choose another name.");
+    await saves(formOf({ kind: "place_rename", place, name: renamed }), managerCookie, 200, "Renaming the place");
+    const afterRename = await db.select().from(placeAirFares).where(inArray(placeAirFares.place, [place, renamed]));
+    if (afterRename.length !== 1 || afterRename[0].place !== renamed || afterRename[0].fare !== 30_000) throw new Error(`After a rename, the fare is ${JSON.stringify(afterRename)}.`);
+    if ((await db.select().from(hotelRates).where(eq(hotelRates.place, place))).length !== 0) throw new Error("A hotel row kept the old place name after the rename.");
+
+    // A backup with the air fares restores into a copy.
+    const file = await readBackupFile();
+    if ((file.tables.place_air_fares?.length ?? 0) < 2) throw new Error("The backup does not hold the air fares.");
+    await assertBackupRestoresIntoCopy(file);
+  } finally {
+    if (made.length > 0) await db.delete(quotes).where(inArray(quotes.id, made));
+    const quoteIds = (await db.select({ id: quotes.id }).from(quotes)).map((row) => row.id).filter((id) => !baseQuoteIds.includes(id));
+    if (quoteIds.length > 0) await db.delete(quotes).where(inArray(quotes.id, quoteIds));
+    const planIds = (await db.select({ id: dayPlans.id }).from(dayPlans)).map((row) => row.id).filter((id) => !basePlanIds.includes(id));
+    if (planIds.length > 0) await db.delete(dayPlans).where(inArray(dayPlans.id, planIds));
+    await db.delete(placeAirFares).where(inArray(placeAirFares.place, names));
+    await db.delete(jeepLines).where(inArray(jeepLines.place, names));
+    await db.delete(vehicleRates).where(inArray(vehicleRates.place, names));
+    await db.delete(hotelRates).where(inArray(hotelRates.place, names));
+  }
+}
+
 // T-70 (BR-132 to BR-134, BR-138, design section 19): the hours rules, without the database.
 function assertStopRules() {
   const stop = (hours: number, extra = false) => ({ hours, extra });
@@ -5760,6 +5925,225 @@ async function assertTripStyles(editorCookie: string, managerCookie: string, own
     if (added.length > 0) await db.delete(dayPlans).where(inArray(dayPlans.id, added));
     await db.delete(tours).where(inArray(tours.id, [styledId, plainId, ...created]));
     await db.update(pricingRules).set({ comfortHours: comfortBefore });
+  }
+}
+
+type GuestSaveReply = { ok?: boolean; error?: string; code?: string; total?: number; lines?: unknown; profit?: unknown; subtotal?: unknown };
+type QuoteListReply = {
+  ok?: boolean;
+  error?: string;
+  quotes?: { id: number; code: string; createdAt: string; source: string; place: string; party: string; total: number }[];
+  page?: number;
+  pages?: number;
+  total?: number;
+  source?: string;
+  search?: string;
+  opened?: number | null;
+};
+
+// T-77 (BR-144 to BR-146, BR-150): the code on an office save, the guest save and its limits, the booking with the code,
+// and the Quotes list.
+async function assertGuestSaves(editorCookie: string, managerCookie: string) {
+  const started = new Date(Date.now() - 1000);
+  const stamp = Date.now();
+  const baseQuoteIds = (await db.select({ id: quotes.id }).from(quotes)).map((row) => row.id);
+  const baseRequestIds = (await db.select({ id: guestRequests.id }).from(guestRequests)).map((row) => row.id);
+  const basePlanIds = (await db.select({ id: dayPlans.id }).from(dayPlans)).map((row) => row.id);
+  const octet = (n: number) => `198.51.100.${(stamp + n) % 200 + 20}`;
+  const addresses: string[] = [];
+  const addressFor = (n: number) => {
+    const address = octet(n * 7);
+    addresses.push(address);
+    return address;
+  };
+  const guestSave = async (body: unknown, address: string | null, cookie = "", raw?: string) => {
+    const headers: Record<string, string> = { "content-type": "application/json" };
+    if (address) headers["x-forwarded-for"] = address;
+    if (cookie) headers.cookie = cookie;
+    const response = await fetch(`${siteBase()}/api/quote/save`, { method: "POST", headers, body: raw ?? JSON.stringify(body) });
+    const text = await response.text();
+    let parsed: GuestSaveReply = {};
+    try {
+      parsed = JSON.parse(text) as GuestSaveReply;
+    } catch {
+      parsed = {};
+    }
+    return { status: response.status, body: parsed, text };
+  };
+  const quoteCount = async () => (await db.select({ n: count() }).from(quotes))[0].n;
+  const savesCount = async () => (await db.select({ n: count() }).from(guestQuoteSaves).where(gt(guestQuoteSaves.savedAt, started)))[0].n;
+  const quoteByCode = async (code: string) => (await db.select().from(quotes).where(eq(quotes.code, code)))[0];
+  const CODE = /^TWM-[A-HJ-NP-Z2-9]{6}$/;
+  const listGet = async (query: string, cookie: string) => {
+    const response = await fetch(`${siteBase()}/api/office/quotes${query}`, { headers: cookie ? { cookie } : {} });
+    return { status: response.status, body: (await response.json().catch(() => ({}))) as QuoteListReply };
+  };
+  const makeQuote = (code: string, source: "office" | "guest", ageDays: number, flights = "") =>
+    db.insert(quotes).values({ place: "Skardu Valley", startCity: "Islamabad", mode: "road", days: 5, adults: 2, children: 0, lapInfants: 0, seatInfants: 0, grade: "Deluxe", vehicle: "Gli Car", guide: false, meals: false, seasonPercent: 20, subtotal: 100, profit: 20, total: 120, code, source, flights, createdAt: new Date(Date.now() - ageDays * 86_400_000) }).returning({ id: quotes.id });
+
+  try {
+    // BR-144: an office save has a code, and the screen says so.
+    const office = await officePost("/api/office/rates", formOf({ kind: "quote", place: "Skardu Valley", startCity: "Islamabad", mode: "road", days: "5", adults: "2", children: "0", lapInfants: "0", seatInfants: "0", grade: "Deluxe", vehicle: "Gli Car", seasonPercent: "20" }), managerCookie);
+    const officeCode = /Quote saved as (TWM-[A-Z2-9]{6})\./.exec(office.text)?.[1];
+    if (office.status !== 200 || !officeCode) throw new Error(`An office save did not show its code: ${office.status} ${office.body.error ?? office.text}.`);
+    const officeRow = await quoteByCode(officeCode);
+    if (!officeRow || officeRow.source !== "office" || !CODE.test(officeCode) || office.body.href !== `/office/rates/quotes/${officeRow.id}`) throw new Error("The office save's code is not the stored one.");
+    const officePageHtml = (await officePage(`/office/rates/quotes/${officeRow.id}`, managerCookie)).html.replace(/<!-- -->/g, "");
+    if (!officePageHtml.includes(officeCode)) throw new Error("The saved quote page does not show its code.");
+
+    // BR-145: a guest save is priced again on the server, and its response is a code and one total.
+    const priced = await skarduQuote("");
+    if (!priced.total) throw new Error("The guest price is missing.");
+    const rowsBefore = await activityCount();
+    const addressOne = addressFor(1);
+    const guestBody = { ...SKARDU_QUOTE, total: 1, subtotal: 1, profit: 1, seasonPercent: 99, lunch: true, tickets: false, vehicleCount: 9, nightEdits: [{ night: 1, rate: 1 }], dayEdits: [{ day: 1, cleared: true }], paidExtras: [{ name: "Gift", amount: 5 }] };
+    const guest = await guestSave(guestBody, addressOne);
+    if (guest.status !== 200 || !guest.body.code || !CODE.test(guest.body.code)) throw new Error(`A guest save returned ${guest.status}: ${guest.text}`);
+    if (Object.keys(guest.body).sort().join() !== "code,ok,total" || guest.body.total !== priced.total) throw new Error(`A guest save returned ${guest.text}, not a code and the server's total ${priced.total}.`);
+    if (/lines|profit|subtotal/.test(guest.text)) throw new Error("A guest save shows lines, the subtotal, or the profit.");
+    const guestRow = await quoteByCode(guest.body.code);
+    const catalog = await loadCatalog();
+    if (!guestRow || guestRow.source !== "guest" || guestRow.total !== priced.total || guestRow.seasonPercent !== catalog.seasonPercent || guestRow.lunch || !guestRow.tickets || guestRow.vehicleCount !== null) {
+      throw new Error(`The guest quote is stored as ${JSON.stringify(guestRow)}.`);
+    }
+    if ((await db.select().from(quoteExtras).where(eq(quoteExtras.quoteId, guestRow.id))).length !== 0 || (await db.select().from(quoteNights).where(and(eq(quoteNights.quoteId, guestRow.id), eq(quoteNights.typed, true)))).length !== 0) throw new Error("A guest save kept a paid extra or a typed night.");
+    if ((await activityCount()) !== rowsBefore) throw new Error("A guest save wrote an activity row.");
+    // The count table holds a keyed hash, never the address.
+    const saveRows = await db.select().from(guestQuoteSaves).where(gt(guestQuoteSaves.savedAt, started));
+    if (saveRows.length !== 1 || saveRows[0].addressHash !== hashAddress(addressOne) || !/^[0-9a-f]{64}$/.test(saveRows[0].addressHash) || JSON.stringify(saveRows).includes(addressOne)) throw new Error("The guest quote saves table does not hold only a hash.");
+    // A signed-in person who posts here still gets a guest save.
+    const asManager = await guestSave({ ...SKARDU_QUOTE, seasonPercent: 99 }, addressFor(2), managerCookie);
+    const managerGuest = asManager.body.code ? await quoteByCode(asManager.body.code) : undefined;
+    if (asManager.status !== 200 || !managerGuest || managerGuest.source !== "guest" || managerGuest.seasonPercent !== catalog.seasonPercent) throw new Error("A signed-in post to the guest save was not a plain guest save.");
+    // T-76 (BR-143): the guest save passes the entry tickets of the trip's stops, so its total is the one POST /api/quote gives.
+    const [outDay] = await db.insert(dayPlans).values({ place: "Skardu Valley", part: "out_road", position: 90, title: `T77 Out ${stamp}`, overnight: "Chilas", sections: [] }).returning({ id: dayPlans.id });
+    const [midDay] = await db.insert(dayPlans).values({ place: "Skardu Valley", part: "middle", position: 90, title: `T77 Mid ${stamp}`, overnight: "Skardu", sections: [] }).returning({ id: dayPlans.id });
+    await db.insert(dayPlans).values({ place: "Skardu Valley", part: "back_road", position: 90, title: `T77 Back ${stamp}`, overnight: "End of services", sections: [] });
+    await db.insert(dayPlanStops).values({ dayPlanId: midDay.id, position: 0, name: "T77 Fort", hours: 1, ticket: 1500 });
+    if (!outDay) throw new Error("The test day plans were not made.");
+    const withTickets = await skarduQuote("");
+    const ticketSave = await guestSave(SKARDU_QUOTE, addressFor(10));
+    if (!withTickets.total || withTickets.total <= priced.total) throw new Error(`A stop with a 1,500 ticket did not raise the guest price: ${priced.total} then ${withTickets.total}.`);
+    if (ticketSave.status !== 200 || ticketSave.body.total !== withTickets.total) throw new Error(`The guest save priced ${ticketSave.body.total}, not the ${withTickets.total} that POST /api/quote gives with the stop's ticket.`);
+    await db.delete(dayPlans).where(inArray(dayPlans.id, (await db.select({ id: dayPlans.id }).from(dayPlans)).map((row) => row.id).filter((id) => !basePlanIds.includes(id))));
+
+    // No hotel, and Hotel only, save too.
+    const only = await guestSave({ hotelChoice: "only", nights: 3, place: "Skardu Valley", grade: "Deluxe", adults: 2 }, addressFor(3));
+    const onlyRow = only.body.code ? await quoteByCode(only.body.code) : undefined;
+    if (only.status !== 200 || onlyRow?.hotelChoice !== "only" || onlyRow.days !== 4) throw new Error(`A Hotel only guest save returned ${only.status}: ${only.text}.`);
+
+    // Refused saves: nothing is stored and nothing is counted.
+    const yesterday = new Date(Date.now() - 86_400_000 * 2).toISOString().slice(0, 10);
+    const before = [await quoteCount(), await savesCount()];
+    for (const [what, response] of [
+      ["an unreadable body", await guestSave(null, addressFor(4), "", "{nope")],
+      ["a list", await guestSave(null, addressFor(4), "", "[1]")],
+      ["a place with no rates", await guestSave({ ...SKARDU_QUOTE, place: "Nowhere" }, addressFor(4))],
+      ["no adults", await guestSave({ ...SKARDU_QUOTE, adults: 0 }, addressFor(4))],
+      ["a travel date before today", await guestSave({ ...SKARDU_QUOTE, travelDate: yesterday }, addressFor(4))],
+      ["2027-02-30", await guestSave({ ...SKARDU_QUOTE, travelDate: "2027-02-30" }, addressFor(4))],
+      ["a date 4 years ahead", await guestSave({ ...SKARDU_QUOTE, travelDate: `${new Date().getUTCFullYear() + 4}-06-15` }, addressFor(4))],
+    ] as const) {
+      if (response.status !== 400 || response.body.ok !== false) throw new Error(`A guest save with ${what} returned ${response.status}, not 400.`);
+    }
+    if ((await quoteCount()) !== before[0] || (await savesCount()) !== before[1]) throw new Error("A refused guest save stored a quote or counted a save.");
+
+    // BR-145: the booking from the builder starts with the code, and the office inbox shows it.
+    const message = `Quote ${guest.body.code}\n\nHi, I'm interested in booking a tour. T77 ${stamp}`;
+    const booking = await fetch(`${siteBase()}/api/requests`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind: "booking", name: "", phone: "", email: "", message }) });
+    if (booking.status !== 200) throw new Error(`The booking returned ${booking.status}.`);
+    const inbox = (await officePage("/office/requests", editorCookie)).html.replace(/<!-- -->/g, "");
+    if (!inbox.includes(`Quote ${guest.body.code}`)) throw new Error("The office inbox does not show the booking with its code.");
+    const plainBooking = await fetch(`${siteBase()}/api/requests`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind: "booking", name: "", phone: "", email: "", message: `Hi, no code. T77 ${stamp}` }) });
+    if (plainBooking.status !== 200) throw new Error("A booking with no code line was refused.");
+
+    // BR-145: old rows go. Count rows older than a day, and guest quotes older than 180 days with no package and no
+    // flight details. An office quote, a guest quote with flight details or a package, and a recent one stay.
+    const old = await makeQuote(`TWM-OLD${String(stamp).slice(-3)}A`, "guest", 181);
+    const oldFlights = await makeQuote(`TWM-OLD${String(stamp).slice(-3)}B`, "guest", 181, "Flight PK 301");
+    const oldPackage = await makeQuote(`TWM-OLD${String(stamp).slice(-3)}C`, "guest", 181);
+    await db.insert(quotePackages).values({ quoteId: oldPackage[0].id, title: "T77 package" });
+    const oldOffice = await makeQuote(`TWM-OLD${String(stamp).slice(-3)}D`, "office", 181);
+    const recent = await makeQuote(`TWM-OLD${String(stamp).slice(-3)}E`, "guest", 10);
+    const oldHash = hashAddress(`198.51.100.${stamp % 50}`);
+    await db.insert(guestQuoteSaves).values([{ addressHash: oldHash, savedAt: new Date(Date.now() - 2 * 86_400_000) }, { addressHash: oldHash, savedAt: new Date(Date.now() - 3_600_000) }]);
+    await guestSave(SKARDU_QUOTE, addressFor(5));
+    const stillThere = async (id: number) => (await db.select({ id: quotes.id }).from(quotes).where(eq(quotes.id, id))).length === 1;
+    if (await stillThere(old[0].id)) throw new Error("A guest quote older than 180 days was not removed.");
+    for (const [what, row] of [["with flight details", oldFlights], ["with a package", oldPackage], ["from the office", oldOffice], ["10 days old", recent]] as const) {
+      if (!(await stillThere(row[0].id))) throw new Error(`A quote ${what} was removed.`);
+    }
+    const oldCounts = await db.select().from(guestQuoteSaves).where(eq(guestQuoteSaves.addressHash, oldHash));
+    if (oldCounts.length !== 1 || Date.now() - oldCounts[0].savedAt.getTime() > 86_400_000) throw new Error(`The count rows older than a day were not removed: ${oldCounts.length} left.`);
+    await db.delete(guestQuoteSaves).where(eq(guestQuoteSaves.addressHash, oldHash));
+
+    // BR-145: the 21st save from one address in an hour is refused with 429, and a booking still goes without a code.
+    const busy = addressFor(6);
+    for (let n = 1; n <= GUEST_SAVE_HOUR_LIMIT; n += 1) {
+      const saved = await guestSave(SKARDU_QUOTE, busy);
+      if (saved.status !== 200) throw new Error(`Guest save ${n} from one address returned ${saved.status}: ${saved.text}`);
+    }
+    const quotesBeforeLimit = await quoteCount();
+    const limited = await guestSave(SKARDU_QUOTE, busy);
+    if (limited.status !== 429 || limited.body.error !== GUEST_SAVE_LIMIT_MESSAGE || limited.body.code || (await quoteCount()) !== quotesBeforeLimit) throw new Error(`The 21st guest save returned ${limited.status}: ${limited.text}.`);
+    if ((await db.select({ n: count() }).from(guestQuoteSaves).where(eq(guestQuoteSaves.addressHash, hashAddress(busy))))[0].n !== GUEST_SAVE_HOUR_LIMIT) throw new Error("The count for one address is not 20.");
+    if ((await guestSave(SKARDU_QUOTE, addressFor(7))).status !== 200) throw new Error("Another address was refused because of the first one.");
+    const afterLimit = await fetch(`${siteBase()}/api/requests`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind: "booking", name: "", phone: "", email: "", message: `Hi, over the limit. T77 ${stamp}` }) });
+    if (afterLimit.status !== 200) throw new Error("A booking was refused after a 429.");
+
+    // BR-145: the site saves at most 500 guest quotes a day.
+    const guestToday = (await db.select({ n: count() }).from(quotes).where(and(eq(quotes.source, "guest"), gt(quotes.createdAt, new Date(Date.now() - 86_400_000)))))[0].n;
+    const fill = GUEST_SAVE_DAY_LIMIT - 1 - guestToday;
+    if (fill < 0) throw new Error(`There are already ${guestToday} guest quotes today.`);
+    await db.execute(dsql`insert into quotes (place, start_city, mode, days, adults, children, lap_infants, seat_infants, grade, vehicle, guide, meals, season_percent, subtotal, profit, total, code, source)
+      select place, start_city, mode, days, adults, children, lap_infants, seat_infants, grade, vehicle, guide, meals, season_percent, subtotal, profit, total, 'TWM-F' || lpad(i::text, 5, '0'), 'guest' from quotes q, generate_series(1, ${fill}) as i where q.id = ${officeRow.id}`);
+    const lastOne = await guestSave(SKARDU_QUOTE, addressFor(8));
+    if (lastOne.status !== 200) throw new Error(`The 500th guest quote of the day returned ${lastOne.status}: ${lastOne.text}.`);
+    const over = await guestSave(SKARDU_QUOTE, addressFor(9));
+    if (over.status !== 429 || over.body.error !== GUEST_SAVE_LIMIT_MESSAGE) throw new Error(`The 501st guest quote of the day returned ${over.status}.`);
+
+    // BR-146, BR-150: the Quotes list, newest first, 50 to a page, with the filter and the code search.
+    const everything = await listGet("", managerCookie);
+    const total = await quoteCount();
+    if (everything.status !== 200 || everything.body.total !== total || everything.body.quotes?.length !== 50 || (everything.body.pages ?? 0) < 2) throw new Error(`The Quotes list returned ${everything.status} with ${everything.body.quotes?.length} rows and ${everything.body.pages} pages.`);
+    const times = (everything.body.quotes ?? []).map((row) => Date.parse(row.createdAt));
+    if (times.some((time, index) => index > 0 && time > times[index - 1])) throw new Error("The Quotes list is not newest first.");
+    const second = await listGet("?page=2", managerCookie);
+    const firstIds = new Set((everything.body.quotes ?? []).map((row) => row.id));
+    if (second.body.page !== 2 || (second.body.quotes ?? []).length === 0 || (second.body.quotes ?? []).some((row) => firstIds.has(row.id))) throw new Error("Page 2 of the Quotes list repeats page 1.");
+    if ((await listGet("?page=abc", managerCookie)).body.page !== 1 || (await listGet("?page=99999", managerCookie)).body.page !== everything.body.pages) throw new Error("A bad page number was not read as page 1 or the last page.");
+    const guests = await listGet("?source=guest", managerCookie);
+    const offices = await listGet("?source=office", managerCookie);
+    const guestTotal = (await db.select({ n: count() }).from(quotes).where(eq(quotes.source, "guest")))[0].n;
+    if (guests.body.total !== guestTotal || (guests.body.quotes ?? []).some((row) => row.source !== "guest") || offices.body.total !== total - guestTotal || (offices.body.quotes ?? []).some((row) => row.source !== "office")) throw new Error("The filter does not show only guest or only office quotes.");
+    const shown = (everything.body.quotes ?? [])[0];
+    if (!shown || !shown.party || !shown.place || typeof shown.total !== "number") throw new Error("A row of the Quotes list is missing its place, party, or total.");
+    // A code opens its quote, in lower case, and without "TWM-".
+    const lower = await listGet(`?q=${encodeURIComponent(officeCode.toLowerCase())}`, managerCookie);
+    const bare = await listGet(`?q=${encodeURIComponent(officeCode.slice(4).toLowerCase())}`, managerCookie);
+    const missing = await listGet("?q=TWM-ZZZZZZ", managerCookie);
+    const junk = await listGet("?q=hello", managerCookie);
+    if (lower.body.opened !== officeRow.id || bare.body.opened !== officeRow.id || missing.body.opened !== null || junk.body.opened !== null) throw new Error("Searching a code does not find its quote, or finds one that is not there.");
+    const searchPage = await fetch(`${siteBase()}/office/rates/quotes?q=${encodeURIComponent(officeCode.toLowerCase())}`, { headers: { cookie: managerCookie }, redirect: "manual" });
+    if (searchPage.status < 300 || searchPage.status >= 400 || !(searchPage.headers.get("location") ?? "").endsWith(`/office/rates/quotes/${officeRow.id}`)) throw new Error(`Searching a code in lower case on the Quotes page returned ${searchPage.status}.`);
+    const listPage = (await officePage("/office/rates/quotes?source=guest", managerCookie)).html.replace(/<!-- -->/g, "");
+    if (!listPage.includes('href="/office/rates/quotes"') || !listPage.includes("Search") || !listPage.includes(shown.code.slice(0, 4)) ) throw new Error("The Quotes page is missing its tab or its search.");
+    const missingPage = (await officePage("/office/rates/quotes?q=TWM-ZZZZZZ", managerCookie)).html.replace(/<!-- -->/g, "");
+    if (!missingPage.includes("No quote has that code")) throw new Error("A search for a code that is not there does not say so.");
+    // An Editor is refused with 403, and a signed-out request with 401.
+    if ((await listGet("", editorCookie)).status !== 403 || (await listGet("", "")).status !== 401) throw new Error("The Quotes list was not refused to an Editor and a signed-out request.");
+    const editorPage = await fetch(`${siteBase()}/office/rates/quotes`, { headers: { cookie: editorCookie }, redirect: "manual" });
+    if (editorPage.status < 300 || editorPage.status >= 400) throw new Error(`The Quotes page gave an Editor ${editorPage.status}, not a redirect.`);
+  } finally {
+    const guestHashes = [...new Set(addresses.map(hashAddress))];
+    if (guestHashes.length > 0) await db.delete(guestQuoteSaves).where(inArray(guestQuoteSaves.addressHash, guestHashes));
+    await db.delete(guestQuoteSaves).where(gt(guestQuoteSaves.savedAt, started));
+    const made = (await db.select({ id: quotes.id }).from(quotes)).map((row) => row.id).filter((id) => !baseQuoteIds.includes(id));
+    if (made.length > 0) await db.delete(quotes).where(inArray(quotes.id, made));
+    const requests = (await db.select({ id: guestRequests.id }).from(guestRequests)).map((row) => row.id).filter((id) => !baseRequestIds.includes(id));
+    if (requests.length > 0) await db.delete(guestRequests).where(inArray(guestRequests.id, requests));
+    const plans = (await db.select({ id: dayPlans.id }).from(dayPlans)).map((row) => row.id).filter((id) => !basePlanIds.includes(id));
+    if (plans.length > 0) await db.delete(dayPlans).where(inArray(dayPlans.id, plans));
   }
 }
 

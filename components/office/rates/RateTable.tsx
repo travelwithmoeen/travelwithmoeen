@@ -37,6 +37,9 @@ type RateTableProps = {
   toolbar?: boolean;
   // The office top bar label while the rows save (BR-98).
   busyLabel?: string;
+  // T-72 (BR-136): a Delete on each row, for the Owner only. The kind is the save kind that deletes a row, such as
+  // jeep_delete. The server refuses anyone else, so the button is only hidden for them.
+  deleteKind?: string;
 };
 
 type Draft = Record<number, Record<string, string | boolean>>;
@@ -61,7 +64,7 @@ function SavedLine({ saved }: { saved?: SavedCell }) {
 
 // The prototype rate table: every row editable, one save bar. Save sends each changed row as its
 // own POST /api/office/rates with the fields the server reads, and the server checks every amount.
-export function RateTable({ kind, noun, columns, rows, filters = [], searchLabel = `Search ${noun}`, nameKeys, savedBy = {}, toolbar = true, busyLabel = "Saving rates" }: RateTableProps) {
+export function RateTable({ kind, noun, columns, rows, filters = [], searchLabel = `Search ${noun}`, nameKeys, savedBy = {}, toolbar = true, busyLabel = "Saving rates", deleteKind }: RateTableProps) {
   const rowName = (row: RateRow) => nameKeys.map((key) => String(row.values[key])).join(", ");
   const router = useRouter();
   const [draft, setDraft] = useState<Draft>({});
@@ -70,6 +73,23 @@ export function RateTable({ kind, noun, columns, rows, filters = [], searchLabel
   const [query, setQuery] = useState("");
   const [chosen, setChosen] = useState<Record<string, string>>({});
   const [pending, start] = useTransition();
+  const [deleting, setDeleting] = useState<number | null>(null);
+  const [deleteError, setDeleteError] = useState("");
+
+  const remove = (row: RateRow) =>
+    start(async () => {
+      const form = new FormData();
+      form.set("kind", deleteKind ?? "");
+      form.set("id", String(row.id));
+      const result = await postOfficeForm("/api/office/rates", form, "Deleting row");
+      if (!result.ok) {
+        setDeleteError(result.error);
+        return;
+      }
+      setDeleteError("");
+      setDeleting(null);
+      router.refresh();
+    });
 
   const valueOf = (row: RateRow, key: string) => draft[row.id]?.[key] ?? asDraftValue(row.values[key]);
   const changedIds = Object.keys(draft)
@@ -179,6 +199,8 @@ export function RateTable({ kind, noun, columns, rows, filters = [], searchLabel
         </div>
       ) : null}
 
+      {deleteError ? <Alert tone="danger" title={deleteError} role="alert" /> : null}
+
       {failedIds.length ? (
         <Alert tone="danger" title={`${failedIds.length} ${failedIds.length === 1 ? "row was" : "rows were"} not saved`} role="alert">
           {failedIds.map((id) => {
@@ -203,6 +225,11 @@ export function RateTable({ kind, noun, columns, rows, filters = [], searchLabel
                   {column.label}
                 </th>
               ))}
+              {deleteKind ? (
+                <th scope="col" className="r">
+                  <span className="sr-only">Actions</span>
+                </th>
+              ) : null}
             </tr>
           </thead>
           <tbody>
@@ -261,6 +288,39 @@ export function RateTable({ kind, noun, columns, rows, filters = [], searchLabel
                       </td>
                     );
                   })}
+                  {deleteKind ? (
+                    <td data-label="Actions" className="day-tools">
+                      {deleting === row.id ? (
+                        <div className="alert a-danger" role="alertdialog" aria-label={`Delete ${name}?`}>
+                          <Icon name="alert" />
+                          <div className="confirm-row">
+                            <b>Delete this row? This cannot be undone.</b>
+                            <Button variant="danger" size="sm" busy={pending} disabled={pending} onClick={() => remove(row)}>
+                              Delete row
+                            </Button>
+                            <Button variant="ghost" size="sm" disabled={pending} onClick={() => setDeleting(null)}>
+                              Cancel
+                            </Button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="row-tools">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            icon="trash"
+                            disabled={pending}
+                            onClick={() => {
+                              setDeleteError("");
+                              setDeleting(row.id);
+                            }}
+                          >
+                            Delete<span className="sr-only"> {name}</span>
+                          </Button>
+                        </div>
+                      )}
+                    </td>
+                  ) : null}
                 </tr>
               );
             })}

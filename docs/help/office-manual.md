@@ -6,11 +6,16 @@
 
 ### 4 December 2026
 
+- New: **Add jeep line** on the **Jeep lines** tab. Choose the place, **Road**, **Air** or **Both**, the label, the people for each jeep (1 to 20) and the amount. The Owner and Managers can add one. Only the Owner can delete one. See **Jeep lines and air fares by place**.
+- New: the **Air fares** tab. A place can have its own adult air fare from Islamabad. An air quote to that place uses it instead of the Islamabad ticket, and the package's flight ticket note shows the same fare. A place with no fare uses the Islamabad ticket, so every quote is priced as before.
+- New: renaming a place also moves its air fare.
 - New: the **Seasons** tab under **Rates and quotes**. A season has a name, a first day, a last day, and a profit margin. It starts with Blossom, Summer, Autumn and Winter, with no margin. See **Seasons**.
 - New: a quote can have a **Travel date**. The office quote screen and the guest calculator on the website both have it, and it is optional. See **Travel date and the profit margin**.
 - New: the margin of a quote is now chosen in this order: the margin you type on the quote screen, then the margin of the season of the travel date, then the saved margin. A season with no margin, a date in no season and a quote with no date all use the saved margin.
 - New: a saved quote keeps its travel date and the name of its season.
-- New: every saved quote gets its own code, such as TWM-ABC234.
+- New: every saved quote gets its own code, such as TWM-ABC234. The **Quote** screen shows it after you save.
+- New: **Rates and quotes** has a **Quotes** tab. It lists every saved quote, from the office and from guests, newest first, with a filter. Type a code to open its quote, in lower case too. See **Finding a saved quote**.
+- New: on the website, **Book or Talk to us** in the package builder saves the guest's quote with a code. The booking in **Requests** then starts with "Quote TWM-ABC234".
 - Quotes with no travel date, and quotes whose season has no margin, are priced exactly as before.
 - New: **Fuel by kilometers**. **Pricing rules** has **Petrol, per liter** and **Diesel, per liter**. The new **Fuel** tab holds the fuel and the kilometers per liter of each vehicle, and the kilometers of each route. With a price, a route and a vehicle, each day's fuel is worked out from the kilometers. See **Fuel by kilometers**.
 - With no fuel price, nothing changes: every quote keeps the daily fuel of the vehicle rate.
@@ -245,16 +250,33 @@ A saved quote keeps its travel date and the name of its season.
 
 Click **Save quote** at the bottom of the screen. You see **Saving…**. Then a link appears: **Open the saved quote and its package**.
 
-- The saved quote gets a number, for example Quote 3. It has its own page.
+- The saved quote gets a code, for example TWM-ABC234. The message after you save shows it, and it is the title of the quote's own page.
 - The saved quote keeps its price. If the rates change later, the saved quote does not change.
 - The page has two tabs. **Quote** shows everything as it was saved, with the subtotal and profit. Only staff see it. **Package** is the document for the guest. The next section explains it.
-- Keep the link or the quote number, so you can find the quote again. A list of quotes with search is planned.
+- Keep the link or the code, so you can find the quote again. The **Quotes** tab lists every saved quote.
 
 ![A saved quote with its number](/help/04-saved-quote.png)
 
-*A saved quote. It shows the quote number, when it was saved, and every choice. The Package tab is next to Quote.*
+*A saved quote. It shows the quote code, who saved it, when it was saved, and every choice. The Package tab is next to Quote.*
 
-> **اردو نوٹ:** Save quote دبانے پر کوٹ اپنے نمبر کے ساتھ محفوظ ہو جاتی ہے۔ بعد میں ریٹ بدلیں تو محفوظ کوٹ کی قیمت نہیں بدلتی۔ کوٹ نمبر یا لنک سنبھال کر رکھیں۔
+> **اردو نوٹ:** Save quote دبانے پر کوٹ اپنے کوڈ (جیسے TWM-ABC234) کے ساتھ محفوظ ہو جاتی ہے۔ بعد میں ریٹ بدلیں تو محفوظ کوٹ کی قیمت نہیں بدلتی۔ کوڈ یا لنک سنبھال کر رکھیں۔
+
+## Finding a saved quote
+
+Open **Rates and quotes**. Click the **Quotes** tab.
+
+1. The list shows every saved quote, newest first, 50 on a page. Each row has the code, when it was saved, who it is from (**Office** or **Guest**), the place, the party and the total.
+2. To see only one kind, choose **Office quotes** or **Guest quotes** under **Show**, then click **Search**.
+3. To find one quote, type its code under **Code**, for example TWM-ABC234, and click **Search**. Lower case is fine, and you can leave out "TWM-". The quote opens.
+4. Click a code in the list to open that quote. It has the **Quote** and **Package** tabs.
+
+A **Guest** quote is one a guest saved with **Book or Talk to us** in the package builder on the website. Guests see one total and the code. You see the quote as it was saved. A guest quote is removed after 180 days, unless it has a package.
+
+![The Quotes tab](/help/15-quotes-list.png)
+
+*The Quotes tab: the code search, the filter, and the list with Office and Guest quotes.*
+
+> **اردو نوٹ:** Rates and quotes میں Quotes ٹیب ہر محفوظ کوٹ دکھاتا ہے، آفس کی بھی اور مہمان کی بھی۔ کوڈ لکھ کر Search دبائیں تو وہ کوٹ کھل جاتی ہے۔ چھوٹے حروف میں لکھنا بھی ٹھیک ہے۔
 
 ## Making the package document
 
@@ -362,8 +384,9 @@ The tabs under **Rates and quotes** hold the numbers for every quote. When you s
 |---|---|---|
 | Hotels | For each place, start city (or Air) and grade: the twin rate, the 3-share rate and the hotel name | The hotel line. A room with 3 guests uses the 3-share rate. |
 | Vehicles | For each vehicle and place: rent per day, fuel per day, toll and seats. Each row can be on or off. | The vehicle line, and how many vehicles a group needs |
-| Jeep lines | A jeep cost for a place, by road, by air or both, for each group of up to 6 people. Each line can be on or off. | A jeep line on quotes for that place |
+| Jeep lines | A jeep cost for a place, by road, by air or both, for each group of the line's people (1 to 20). Each line can be on or off. **Add jeep line** adds one. | A jeep line on quotes for that place |
 | Air extras | Islamabad ticket, welcome pack, entry, infant extra, sticker | The air ticket line and the air extra lines |
+| Air fares | For each rate place: its own adult air fare from Islamabad, or blank to use the Islamabad ticket | The air ticket line, and the flight ticket note of a package, for that place |
 | Start cities | For each city: **Road trips** and **Air trips** switches, the air extra, and the long-route extra (after how many days, and how much per vehicle per day) | Which cities a trip can start from, tickets from that city, and long road trips from Lahore |
 | Profit margin | The saved margin, as a whole percent | Every guest quote, and the first margin on an office quote |
 | Seasons | For each season: the name, the first and last day, and a margin or none | The margin of a quote that has a travel date. See Seasons. |
@@ -374,11 +397,35 @@ The tabs under **Rates and quotes** hold the numbers for every quote. When you s
 
 To add a new rate, click **Add rate** on the **Hotels** or **Vehicles** tab. To add a new place, click **Add rate** on the **Hotels** tab, type the new name in **Place**, and add its first hotel rate. Then add its vehicle rates on the **Vehicles** tab. To rename a place, click **Rename a place**. The new name is used on every hotel rate, vehicle rate and jeep line of that place, in one save. To add a city that trips start from, click **Add start city** on the **Start cities** tab.
 
-Only the Owner can delete a price row. It is better to turn a hotel or vehicle row off. Then it is not offered, but it stays in the office.
+Only the Owner can delete a price row, such as a jeep line. It is better to turn a hotel, vehicle or jeep row off. Then it is not offered, but it stays in the office.
 
 ![The Hotels tab with twin and 3-share rates](/help/10-hotels.png)
 
 *The Hotels tab. It shows the twin and 3-share rates for each place, start city and grade, the hotel name, and the Offered switch.*
+
+### Jeep lines and air fares by place
+
+Some places need a jeep, and some places have their own air fare. The Owner and Managers set both.
+
+1. To add a jeep line, open the **Jeep lines** tab and click **Add jeep line**.
+2. Choose the **Place**. It must already have rates. Add a new place on the **Hotels** tab first.
+3. Choose **Road**, **Air** or **Both**, and type the **Label**, such as Jeep and permit to Neelum Valley Kashmir. A label is up to 80 characters.
+4. Type the **People for each jeep**, from 1 to 20, and the **Amount** for each jeep. Leave **On for quotes** ticked, or untick it. Click **Add jeep line**.
+5. A quote for that place and mode adds one jeep for each group of that many adults and children. To offer one of two jeep products, turn the other one off in the table. Only the Owner sees **Delete** on a row.
+6. To give a place its own air fare, open the **Air fares** tab. Type the adult fare from Islamabad in the row of the place, and click **Save**. Clear the box and click **Save** to go back to the Islamabad ticket.
+7. To quote a place by air, it needs an air hotel rate and an air vehicle rate. Add both with **Add rate**, and choose **Air** as the start city.
+
+An air quote to a place with its own fare uses it in place of the Islamabad ticket. The start city's air extra and the child and infant fares still apply on top of it. The flight ticket note of a package shows the same fare.
+
+![The Jeep lines tab with Add jeep line](/help/16-jeep-lines.png)
+
+*The Jeep lines tab. Add jeep line is at the top, and the Owner sees Delete on each row.*
+
+![The Air fares tab](/help/17-air-fares.png)
+
+*The Air fares tab: each place with its own adult fare from Islamabad, or the Islamabad ticket.*
+
+> **اردو نوٹ:** جیپ لائن شامل کرنے کے لیے Jeep lines ٹیب میں Add jeep line دبائیں، جگہ چنیں، Road، Air یا Both چنیں، لیبل، فی جیپ لوگ اور رقم لکھیں۔ صرف Owner جیپ لائن مٹا سکتا ہے۔ Air fares ٹیب میں کسی جگہ کا اپنا ہوائی کرایہ لکھا جا سکتا ہے، جو اس جگہ کی ہوائی کوٹ میں اسلام آباد ٹکٹ کی جگہ لگتا ہے۔ خالی چھوڑیں تو اسلام آباد ٹکٹ ہی لگتا ہے۔
 
 > **اردو نوٹ:** Rates and quotes کے ہر ٹیب میں کوٹ کا ایک حصہ ہے: ہوٹل، گاڑی، جیپ، ائیر ٹکٹ، شہر، منافع اور باقی اصول۔ ریٹ بدلنے سے نئی کوٹس فوراً بدل جاتی ہیں، محفوظ کوٹس نہیں۔ ڈیلیٹ کرنے کی بجائے ریٹ بند (off) کرنا بہتر ہے۔
 
@@ -456,7 +503,8 @@ Some lines are added only when needed:
 - **Dinner**: dinner rate for the grade × adults and children × nights.
 - **Lunch**: lunch rate for the grade × adults and children × days.
 - **Children and infants on air trips**: a child pays the child part of the adult fare. A lap infant and an infant with a seat each pay their own fixed fare. These fares are in **Pricing rules**.
-- **Jeep line**: one for each group of up to 6 adults and children, at places that need a jeep.
+- **Jeep line**: one for each group of the line's people (up to 6 on most lines), adults and children, at places that need a jeep.
+- **Air tickets at a place with its own fare**: the adult fare is the place's fare from the **Air fares** tab plus the start city's air extra, in place of the Islamabad ticket plus the extra.
 - **Long-route extra**: for a long road trip from Lahore. It adds an amount per vehicle for each day after a set number of days.
 - **Rooms**: people who need a seat ÷ people per room, rounded up. Only rooms with 3 guests use the 3-share rate.
 
@@ -468,7 +516,7 @@ The package works out each hotel category in the same way. Then it rounds the to
 
 ## Guest requests
 
-When a guest sends a form on the website, it comes to **Requests**. There are three kinds: **Contact**, **Custom trip** and **Booking**. A Booking comes from the **Book Now** button, which also opens WhatsApp for the guest. The Dashboard shows how many requests are new.
+When a guest sends a form on the website, it comes to **Requests**. There are three kinds: **Contact**, **Custom trip** and **Booking**. A Booking comes from the **Book Now** button on a tour page, or from **Book or Talk to us** in the package builder on the home page. Both open WhatsApp for the guest. A booking from the package builder starts with "Quote TWM-ABC234", the code of the quote the guest saw. Type that code in the **Quotes** tab to open the quote. The Dashboard shows how many requests are new.
 
 1. Open **Requests**. Click a row to read the guest's details and message.
 2. Under **Status**, choose **New**, **In progress** or **Closed**. It saves at once.
