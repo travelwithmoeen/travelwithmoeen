@@ -10,10 +10,6 @@ import {
   placeAirFares,
   placeHotelNames,
   pricingRules,
-  quoteDays,
-  quoteExtras,
-  quoteNights,
-  quotes,
   routeKm,
   seasons,
   startCities,
@@ -25,7 +21,7 @@ import { forbidden, type ActionResult } from "@/lib/http/result";
 import { recordActivity } from "@/lib/office/activity";
 import { readRecordId } from "@/lib/office/record-id";
 import { AIR_RATE_CITY, buildQuote, findStartCity, HOTEL_CHOICE_LABELS, HOTEL_GRADES, readHotelChoice, MAX_COUNT, readMarginPercent, vehicleKey, type DayEdit, type MarginPercent, type NightEdit, type QuoteInput, type TripMode } from "@/lib/quote";
-import { insertWithCode } from "@/lib/quote-code";
+import { storeQuote } from "@/lib/quote-store";
 import { addSeasonPlanAs, deleteSeasonPlanAs, saveSeasonPlanAs } from "@/lib/office/seasons";
 import { saveGuideRateAs } from "@/lib/office/guide";
 import { saveAirFareAs } from "@/lib/office/air-fares";
@@ -589,82 +585,19 @@ export async function saveQuoteAs(actor: SessionUser, formData: FormData): Promi
   parsed.input.entryTickets = await entryTicketsForQuote(parsed.input);
   const quote = buildQuote(parsed.input, catalog);
   if (!quote.ok) return quote;
-  // T-37h: Hotel only has no trip, so it keeps no start city, travel mode, vehicle, or services of a
-  // trip. Its days are the nights plus one.
-  const only = quote.hotelChoice === "only";
-  const savedId = await db.transaction(async (tx) => {
-    // T-73 (BR-144): the code is drawn again when the unique index refuses it. Each try runs in its own
-    // savepoint, so a refused code does not end the save.
-    const saved = await insertWithCode(async (code) => {
-      const [row] = await tx.transaction((attempt) =>
-        attempt
-          .insert(quotes)
-          .values({
-            code,
-            source: "office",
-            travelDate: parsed.input.travelDate ?? null,
-            seasonName: quote.seasonName,
-            hotelChoice: quote.hotelChoice,
-            place: parsed.input.place,
-            startCity: only ? "" : parsed.input.startCity,
-            mode: only ? "road" : parsed.input.mode,
-            days: parsed.input.days,
-            adults: parsed.input.adults,
-            children: parsed.input.children,
-            lapInfants: parsed.input.lapInfants,
-            seatInfants: parsed.input.seatInfants,
-            grade: parsed.input.grade,
-            vehicle: only ? "" : parsed.input.vehicle,
-            otherNote: only ? "" : (parsed.input.otherNote ?? ""),
-            otherSeats: !only && vehicleKey(parsed.input.vehicle) === "other" ? (parsed.input.otherSeats ?? null) : null,
-            guide: !only && parsed.input.guide,
-            // No hotel has no meals.
-            meals: quote.hotelChoice !== "none" && parsed.input.meals,
-            lunch: quote.hotelChoice !== "none" && Boolean(parsed.input.lunch),
-            roomCount: quote.hotelChoice === "none" ? null : (parsed.input.roomCount ?? null),
-            vehicleCount: only ? null : (parsed.input.vehicleCount ?? null),
-            tickets: !only && parsed.input.tickets !== false,
-            seasonPercent: quote.seasonPercent,
-            subtotal: quote.subtotal,
-            profit: quote.profit,
-            total: quote.total,
-          })
-          .returning({ id: quotes.id }),
-      );
-      return row;
-    });
-    if (!saved) return null;
-    if (quote.nights.length > 0) {
-      // T-61 (BR-112), T-37h: a night whose grade staff picked or whose rate they typed is marked, so
-      // the package keeps it for this grade. Change per night is With hotel only.
-      const typedNights = new Set(quote.hotelChoice === "with" ? (parsed.input.nightEdits ?? []).map((edit) => edit.night) : []);
-      await tx.insert(quoteNights).values(quote.nights.map((night) => ({ quoteId: saved.id, ...night, typed: typedNights.has(night.night) })));
-    }
-    if (quote.days.length > 0) {
-      await tx.insert(quoteDays).values(
-        quote.days.map((day) => ({
-          quoteId: saved.id,
-          day: day.day,
-          vehicle: day.vehicle,
-          rent: day.rent,
-          fuel: day.fuel,
-          toll: day.toll,
-          cleared: day.cleared,
-        })),
-      );
-    }
-    const extras = only ? [] : (parsed.input.paidExtras ?? []);
-    if (extras.length > 0) {
-      await tx.insert(quoteExtras).values(extras.map((extra) => ({ quoteId: saved.id, name: extra.name, amount: extra.amount })));
-    }
-    await recordActivity(tx, actor, { kind: "quote", recordId: saved.id, text: `Saved quote ${saved.id}, ${parsed.input.place}, ${HOTEL_CHOICE_LABELS[quote.hotelChoice]}, total Rs ${quote.total.toLocaleString("en-US")}` });
-    return saved.id;
+  // T-77: the insert is shared with the guest save, in lib/quote-store.ts.
+  const saved = await db.transaction(async (tx) => {
+    const stored = await storeQuote(tx, { input: parsed.input, quote, source: "office" });
+    if (!stored) return null;
+    await recordActivity(tx, actor, { kind: "quote", recordId: stored.id, text: `Saved quote ${stored.id}, ${parsed.input.place}, ${HOTEL_CHOICE_LABELS[quote.hotelChoice]}, total Rs ${quote.total.toLocaleString("en-US")}` });
+    return stored;
   });
   // T-61: the saved quote page, with its Package tab.
+  // T-77 (BR-144): the screen shows the code after a save.
   return {
     ok: true,
-    message: `Quote saved. Total Rs ${quote.total.toLocaleString("en-US")}.`,
-    ...(savedId ? { href: `/office/rates/quotes/${savedId}` } : {}),
+    message: `Quote saved${saved ? ` as ${saved.code}` : ""}. Total Rs ${quote.total.toLocaleString("en-US")}.`,
+    ...(saved ? { href: `/office/rates/quotes/${saved.id}` } : {}),
   };
 }
 

@@ -35,8 +35,21 @@ export function SavedQuoteSummary({ quote }: { quote: SavedQuote }) {
   const hotel = quote.hotelChoice !== "none";
   return (
     <div className="stack">
-      <Card title={`Quote ${quote.id}`} description={`Saved ${formatDateTime(quote.createdAt)}. This is the quote as it was saved.`}>
+      <Card title={`Quote ${quote.code}`} description={`Saved ${formatDateTime(quote.createdAt)}. This is the quote as it was saved.`}>
         <dl className="dl">
+          <dt>Code</dt>
+          <dd>{quote.code}</dd>
+          <dt>Saved by</dt>
+          <dd>{quote.source === "guest" ? "A guest, from the package builder" : "The office"}</dd>
+          {quote.travelDate ? (
+            <>
+              <dt>Travel date</dt>
+              <dd>
+                {quote.travelDate}
+                {quote.seasonName ? `, ${quote.seasonName}` : ""}
+              </dd>
+            </>
+          ) : null}
           <dt>Hotel choice</dt>
           <dd>{CHOICE_LABELS[quote.hotelChoice]}</dd>
           <dt>Place</dt>

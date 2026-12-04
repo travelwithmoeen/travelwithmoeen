@@ -19,6 +19,7 @@ export const RATE_TABS = [
   { href: "/office/rates/package-options", label: "Package options" },
   { href: "/office/rates/package-sections", label: "Fixed sections" },
   { href: "/office/rates/quote", label: "Quote" },
+  { href: "/office/rates/quotes", label: "Quotes" },
 ];
 
 export function RatesTabs() {
@@ -26,7 +27,7 @@ export function RatesTabs() {
   return (
     <nav className="tabs" aria-label="Rates">
       {RATE_TABS.map((tab) => (
-        <Link className="tab" href={tab.href} key={tab.href} aria-current={pathname === tab.href || (tab.href === "/office/rates/quote" && pathname.startsWith("/office/rates/quotes/")) ? "page" : undefined}>
+        <Link className="tab" href={tab.href} key={tab.href} aria-current={pathname === tab.href || (tab.href === "/office/rates/quotes" && pathname.startsWith("/office/rates/quotes/")) ? "page" : undefined}>
           {tab.label}
         </Link>
       ))}
